@@ -1,37 +1,22 @@
-import { type CSSProperties, useEffect, useState, useSyncExternalStore } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { CATEGORIES, topIds } from "../search/catalog";
 import { THRESHOLD, THRESHOLD_TEXT } from "../search/rank";
 import type { Tool } from "../search/types";
 
-// The map is drawn in a square viewBox centered on the query.
-const HALF = 340;
-// Radius of the match line. Distance is (1 - score) scaled so that a score equal to THRESHOLD lands exactly here.
-const R_MATCH = 120;
-const PER_UNIT = R_MATCH / (1 - THRESHOLD);
-const R_MIN = 16; // keeps near-perfect matches off the query dot
-const R_MAX = HALF - 56; // very low (negative) scores are pinned here, inside the category labels
-const R_SECTOR = HALF - 6;
-const R_CATEGORY = HALF - 22;
-// before any search the dots sit outside the match line, at staggered distances
-const IDLE_RADII = [158, 214, 182, 238, 170, 200];
+// The map is drawn in pixels: the viewBox matches the container, centered on the query,
+// so text keeps its real size while the circles grow with the space available.
+const MARGIN = 4; // space between the sector circle and the edge of the container
+// before any search the dots sit outside the match line, at staggered distances (share of the map radius)
+const IDLE_RADII = [0.46, 0.63, 0.54, 0.7, 0.5, 0.59];
 const LABELED = 8; // the best scoring tools get a label; the rest are dots with a tooltip
-const LABELED_SMALL = 5; // fewer on phones, where the text is drawn larger
+const LABELED_SMALL = 5; // fewer on small maps
 const LABEL_GAP = 16;
-const EDGE = 12; // labels stay at least this far from the edge of the map
+const EDGE = 8; // labels stay at least this far from the edge of the map
 const CHAR_RATIO = 0.56; // rough width of an Inter character per unit of font size
 
 /** Subtle sector colors, one per category, picked to sit apart from the amber accent and the match blue. */
 const PALETTE = ["#9d8cff", "#4fd1c5", "#ff8fa8", "#b5e27a", "#d48bff", "#d9c3a0"];
 export const categoryColor = (category: string) => PALETTE[CATEGORIES.indexOf(category) % PALETTE.length];
-
-// On small screens the whole map is scaled down, so the text is drawn larger to stay readable.
-const SMALL = "(max-width: 600px)";
-const subscribe = (onChange: () => void) => {
-    const query = window.matchMedia(SMALL);
-    query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
-};
-const isSmall = () => window.matchMedia(SMALL).matches;
 
 export type MapState = {
     scores: Record<string, number>;
@@ -71,18 +56,55 @@ function layout(tools: Tool[]) {
     return place;
 }
 
-function radiusFor(score: number | undefined, isMatch: boolean, idle: number): number {
-    if (score === undefined) return idle;
-    const r = (1 - score) * PER_UNIT;
+/** Radii and text sizes for a map of the given size, in pixels. */
+function geometry(width: number, height: number) {
+    const half = Math.max(120, Math.min(width, height) / 2 - MARGIN);
+    const fontSize = half < 240 ? 12 : half < 320 ? 13 : 14;
+    const rMatch = half * 0.42;
+    return {
+        half,
+        fontSize,
+        categorySize: fontSize - 1,
+        dot: Math.min(7, Math.max(5, half / 52)),
+        rMatch,
+        perUnit: rMatch / (1 - THRESHOLD), // a score equal to THRESHOLD lands exactly on the match line
+        rMin: fontSize * 3.4, // keeps dots clear of the query dot and its caption
+        rMax: half - fontSize * 2.6, // very low (negative) scores are pinned here, inside the category labels
+        rSector: half,
+        rCategory: half - fontSize * 1.3,
+    };
+}
+type Geometry = ReturnType<typeof geometry>;
+
+function radiusFor(score: number | undefined, isMatch: boolean, idle: number, g: Geometry): number {
+    if (score === undefined) return idle * g.half;
+    const r = (1 - score) * g.perUnit;
     // matches from the whole-word fallback sit just inside the line even when their score is lower
-    if (isMatch && r > R_MATCH) return R_MATCH - 10;
-    return Math.min(R_MAX, Math.max(R_MIN, r));
+    if (isMatch && r > g.rMatch) return g.rMatch - 10;
+    return Math.min(g.rMax, Math.max(g.rMin, r));
 }
 
-function wedge(index: number): string {
-    const a = polar(R_SECTOR, sectorStart(index));
-    const b = polar(R_SECTOR, sectorStart(index) + SPAN);
-    return `M0 0 L${a.x} ${a.y} A${R_SECTOR} ${R_SECTOR} 0 0 1 ${b.x} ${b.y} Z`;
+function wedge(index: number, r: number): string {
+    const a = polar(r, sectorStart(index));
+    const b = polar(r, sectorStart(index) + SPAN);
+    return `M0 0 L${a.x} ${a.y} A${r} ${r} 0 0 1 ${b.x} ${b.y} Z`;
+}
+
+/** Size of an element, kept up to date as it resizes. */
+function useSize<T extends Element>() {
+    const ref = useRef<T>(null);
+    const [size, setSize] = useState({ width: 0, height: 0 });
+    useEffect(() => {
+        const el = ref.current;
+        if (!el) return;
+        const observer = new ResizeObserver(([entry]) => {
+            const { width, height } = entry.contentRect;
+            setSize((old) => (old.width === width && old.height === height ? old : { width, height }));
+        });
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, []);
+    return [ref, size] as const;
 }
 
 /** True after the first paint, so the dots can fan out from the center on load. */
@@ -102,38 +124,49 @@ function useEntered() {
 }
 
 export default function ToolMap({ tools, state, label, loading = false, activeId = null, onHover, onPick }: Props) {
-    const small = useSyncExternalStore(subscribe, isSmall, () => false);
-    const entered = useEntered();
+    const [boxRef, { width, height }] = useSize<HTMLDivElement>();
+    const entered = useEntered() && width > 0;
     const [place] = useState(() => layout(tools));
-    const fontSize = small ? 22 : 14;
-    const noteSize = small ? 21 : 13;
-    const categorySize = small ? 19 : 12;
+    const g = geometry(width, height);
+    const { half, fontSize, categorySize } = g;
+    const noteSize = fontSize - 1;
+    const small = half < 240;
     const labeled = new Set(state ? [...state.matchIds, ...topIds(state.scores, small ? LABELED_SMALL : LABELED)] : []);
+    const halfW = Math.max(width / 2, half);
+    const halfH = Math.max(height / 2, half);
 
     const labelFor = (name: string, scoreText: string, x: number, y: number) => {
         // the label goes on the outer side, or above/below the dot when it would run off the edge
         const chars = name.length + (scoreText ? scoreText.length + 1 : 0);
-        const width = chars * fontSize * CHAR_RATIO;
+        const w = chars * fontSize * CHAR_RATIO;
         const outward = x >= 0 ? 1 : -1;
-        const gap = LABEL_GAP + (small ? 6 : 0);
-        if (Math.abs(x) + gap + width <= HALF - EDGE) {
+        const gap = LABEL_GAP;
+        if (Math.abs(x) + gap + w <= halfW - EDGE) {
             return { x: outward * gap, y: 0, anchor: outward > 0 ? ("start" as const) : ("end" as const) };
         }
-        const shift = Math.min(0, HALF - EDGE - width / 2 - Math.abs(x)) * outward; // keep it inside
+        const shift = Math.min(0, halfW - EDGE - w / 2 - Math.abs(x)) * outward; // keep it inside
         return { x: shift, y: (y >= 0 ? 1 : -1) * (gap + fontSize * 0.6), anchor: "middle" as const };
     };
 
     return (
-        <svg className="map-svg" viewBox={`${-HALF} ${-HALF} ${HALF * 2} ${HALF * 2}`} role="img" aria-label={label}>
+        <div className="map-box" ref={boxRef}>
+        <svg
+            className="map-svg"
+            width={halfW * 2}
+            height={halfH * 2}
+            viewBox={`${-halfW} ${-halfH} ${halfW * 2} ${halfH * 2}`}
+            role="img"
+            aria-label={label}
+        >
             <g className="sectors" aria-hidden="true">
                 {CATEGORIES.map((category, c) => {
                     const mid = sectorStart(c) + SPAN / 2;
-                    const at = polar(R_CATEGORY, mid);
-                    const edge = polar(R_SECTOR, sectorStart(c));
+                    const at = polar(g.rCategory, mid);
+                    const edge = polar(g.rSector, sectorStart(c));
                     const anchor = at.x > 10 ? "end" : at.x < -10 ? "start" : "middle";
                     return (
                         <g key={category} style={{ "--cat": categoryColor(category) } as CSSProperties}>
-                            <path className="sector" d={wedge(c)} />
+                            <path className="sector" d={wedge(c, g.rSector)} />
                             <line className="sector-edge" x1={0} y1={0} x2={edge.x} y2={edge.y} />
                             <text
                                 className="sector-label"
@@ -150,10 +183,10 @@ export default function ToolMap({ tools, state, label, loading = false, activeId
                 })}
             </g>
 
-            <circle className="match-line" r={R_MATCH} />
+            <circle className="match-line" r={g.rMatch} />
             <g className="note" fontSize={noteSize} textAnchor="middle">
-                <text className="match-note" y={R_MATCH + noteSize + 6}>match line {THRESHOLD_TEXT}</text>
-                <text y={R_MATCH + 2 * noteSize + 14}>closer = more similar</text>
+                <text className="match-note" y={g.rMatch + noteSize + 6}>match line {THRESHOLD_TEXT}</text>
+                <text y={g.rMatch + 2 * noteSize + 14}>closer = more similar</text>
             </g>
 
             {!state && !loading && (
@@ -170,7 +203,7 @@ export default function ToolMap({ tools, state, label, loading = false, activeId
                 const isMatch = state?.matchIds.has(tool.id) ?? false;
                 const isClose = state?.closeIds.has(tool.id) ?? false;
                 const isActive = activeId === tool.id;
-                const r = entered ? radiusFor(score, isMatch, idle) : 0;
+                const r = entered ? radiusFor(score, isMatch, idle, g) : 0;
                 const { x, y } = polar(r, angle);
                 const scoreText = score === undefined ? "" : score.toFixed(2);
                 const pos = labelFor(tool.name, scoreText, x, y);
@@ -201,9 +234,9 @@ export default function ToolMap({ tools, state, label, loading = false, activeId
                         />
                         <g className="dot" style={{ transform: `translate(${x}px, ${y}px)` }}>
                             <g className="drift" style={{ animationDelay: `${delay}s` }}>
-                                <circle className="hit" r={small ? 22 : 15} />
-                                <circle className="ring" r={small ? 18 : 12} />
-                                <circle className="core" r={small ? 10 : 6.5} />
+                                <circle className="hit" r={g.dot + 9} />
+                                <circle className="ring" r={g.dot + 5} />
+                                <circle className="core" r={g.dot} />
                             </g>
                             <text
                                 x={pos.x}
@@ -222,9 +255,10 @@ export default function ToolMap({ tools, state, label, loading = false, activeId
 
             <g className={`query${state ? "" : " is-idle"}${loading ? " is-loading" : ""}`}>
                 <circle className="pulse" r={9} />
-                <circle r={small ? 12 : 9} />
-                <text y={small ? 44 : 30} fontSize={small ? 20 : 14} textAnchor="middle">your query</text>
+                <circle r={9} />
+                <text y={9 + fontSize + 4} fontSize={fontSize} textAnchor="middle">your query</text>
             </g>
         </svg>
+        </div>
     );
 }

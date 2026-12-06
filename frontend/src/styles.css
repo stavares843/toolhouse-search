@@ -374,11 +374,11 @@ button, input { font: inherit; }
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 20px;
+    gap: 16px;
     position: sticky;
     top: 0;
     height: 100vh;
-    padding: 40px;
+    padding: 16px 16px 24px;
     background-color: var(--bg);
     background-image:
         linear-gradient(rgba(31, 42, 74, 0.55) 1px, transparent 1px),
@@ -388,10 +388,17 @@ button, input { font: inherit; }
     overflow: hidden;
 }
 
-.map-svg {
+.map-box {
+    position: relative;
     flex: 1;
     width: 100%;
     min-height: 0;
+}
+
+.map-svg {
+    position: absolute;
+    inset: 0;
+    margin: auto;
     overflow: visible;
 }
 
@@ -522,8 +529,8 @@ button, input { font: inherit; }
     .panel { padding: 32px 24px; gap: 28px; border-right: none; border-bottom: 1px solid var(--border); }
     .title { font-size: 34px; }
     .mode { margin-top: 0; }
-    .map { position: static; height: auto; padding: 24px 16px 28px; }
-    .map-svg { flex: none; height: auto; aspect-ratio: 1; }
+    .map { position: static; height: auto; padding: 16px 8px 24px; }
+    .map-box { flex: none; aspect-ratio: 1; }
     .legend { gap: 6px 14px; font-size: 0.75rem; }
 }
 
