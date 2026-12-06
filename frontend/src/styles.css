@@ -1,0 +1,147 @@
+:root {
+    color-scheme: dark;
+    --bg: #121218;
+    --surface: rgba(255, 255, 255, 0.06);
+    --border: rgba(255, 255, 255, 0.12);
+    --text: #f2f2f5;
+    --muted: rgba(242, 242, 245, 0.62);
+    --accent: #ffcc00;
+    --button: #2f6fe4;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    background: linear-gradient(135deg, #121212, #1e1e2f) fixed;
+    color: var(--text);
+}
+
+.page {
+    width: min(100% - 32px, 560px);
+    margin: 0 auto;
+    padding: 14vh 0 48px;
+}
+
+.title {
+    margin: 0 0 6px;
+    font-size: 2rem;
+    letter-spacing: -0.02em;
+}
+
+.subtitle {
+    margin: 0 0 24px;
+    color: var(--muted);
+}
+
+.search-box {
+    display: flex;
+    gap: 8px;
+    padding: 6px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+}
+
+.search-box:focus-within { border-color: rgba(255, 204, 0, 0.6); }
+
+.search-box input {
+    flex: 1;
+    min-width: 0;
+    padding: 10px 14px;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--text);
+    font-size: 1rem;
+    caret-color: var(--accent);
+}
+
+.search-box button {
+    padding: 10px 20px;
+    border: none;
+    border-radius: 999px;
+    background: var(--button);
+    color: white;
+    font-size: 1rem;
+    cursor: pointer;
+}
+
+.search-box button:hover:not(:disabled) { background: #3d7cf0; }
+.search-box button:disabled { opacity: 0.6; cursor: default; }
+.search-box button:focus-visible,
+.examples button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.examples {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 14px;
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+
+.examples button {
+    padding: 4px 12px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text);
+    font-size: 0.875rem;
+    cursor: pointer;
+}
+
+.examples button:hover { border-color: var(--accent); }
+
+.status {
+    min-height: 1.5em;
+    margin: 20px 0 8px;
+    color: var(--muted);
+}
+
+.status.error { color: var(--accent); }
+
+.results {
+    display: grid;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.result {
+    padding: 14px 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+}
+
+.result h2 {
+    margin: 0 0 4px;
+    font-size: 1.05rem;
+    color: var(--accent);
+}
+
+.result p {
+    margin: 0;
+    color: var(--muted);
+    line-height: 1.45;
+}
+
+.mode {
+    margin-top: 40px;
+    color: var(--muted);
+    font-size: 0.8125rem;
+}
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
