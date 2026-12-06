@@ -1,16 +1,27 @@
+import { useSyncExternalStore } from "react";
 import { THRESHOLD } from "../search/rank";
 import type { Tool } from "../search/types";
 
 // The map is drawn in a square viewBox centered on the query.
-const HALF = 320;
+const HALF = 340;
 // Radius of the 0.50 match line. Distance is (1 - score) scaled so that score 0.50 lands exactly here.
 const R_MATCH = 120;
 const PER_UNIT = R_MATCH / (1 - THRESHOLD);
 const R_MIN = 16; // keeps near-perfect matches off the query dot
-const R_MAX = HALF - 36; // very low (negative) scores are pinned to the edge
+const R_MAX = 2 * R_MATCH + 44; // very low (negative) scores are pinned here
 const R_IDLE = R_MATCH + 36; // before any search
-const LABEL_GAP = 12;
-const CHAR_WIDTH = 7.6; // rough width of a 13px Inter character, enough to keep labels inside the map
+const LABEL_GAP = 18;
+const EDGE = 16; // labels stay at least this far from the edge of the map
+const CHAR_RATIO = 0.56; // rough width of an Inter character per unit of font size
+
+// On small screens the whole map is scaled down, so the text is drawn larger to stay readable.
+const SMALL = "(max-width: 600px)";
+const subscribe = (onChange: () => void) => {
+    const query = window.matchMedia(SMALL);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+};
+const isSmall = () => window.matchMedia(SMALL).matches;
 
 export type MapState = {
     scores: Record<string, number>;
@@ -22,6 +33,9 @@ type Props = {
     state: MapState;
     label: string;
     loading?: boolean;
+    activeId?: number | null;
+    onHover?: (id: number | null) => void;
+    onPick?: (id: number) => void;
 };
 
 function radiusFor(score: number | undefined, isMatch: boolean): number {
@@ -32,29 +46,57 @@ function radiusFor(score: number | undefined, isMatch: boolean): number {
     return Math.min(R_MAX, Math.max(R_MIN, r));
 }
 
-export default function ToolMap({ tools, state, label, loading = false }: Props) {
+export default function ToolMap({ tools, state, label, loading = false, activeId = null, onHover, onPick }: Props) {
+    const small = useSyncExternalStore(subscribe, isSmall, () => false);
+    const fontSize = small ? 22 : 15;
+    const noteSize = small ? 21 : 13;
     // fixed, evenly spaced angle per tool, ordered by id so it never moves between searches
     const ordered = [...tools].sort((a, b) => a.id - b.id);
 
     return (
         <svg className="map-svg" viewBox={`${-HALF} ${-HALF} ${HALF * 2} ${HALF * 2}`} role="img" aria-label={label}>
             <circle className="match-line" r={R_MATCH} />
+            <g className="note" fontSize={noteSize} textAnchor="middle">
+                <text className="match-note" y={R_MATCH + noteSize + 6}>match line 0.50</text>
+                <text y={R_MATCH + 2 * noteSize + 14}>closer = more similar</text>
+            </g>
+
+            {!state && !loading && (
+                <g className="hint" fontSize={fontSize} textAnchor="middle">
+                    <text y={-3.4 * fontSize}>Type what you need,</text>
+                    <text y={-2.2 * fontSize}>or try an example.</text>
+                    <text y={-1 * fontSize}>Your query will appear here.</text>
+                </g>
+            )}
 
             {ordered.map((tool, i) => {
                 const angle = -Math.PI / 2 + (i * 2 * Math.PI) / ordered.length;
+                const score = state?.scores[tool.id];
                 const isMatch = state?.matchIds.has(tool.id) ?? false;
-                const r = radiusFor(state?.scores[tool.id], isMatch);
+                const r = radiusFor(score, isMatch);
                 const x = r * Math.cos(angle);
                 const y = r * Math.sin(angle);
+                const scoreText = score === undefined ? "" : score.toFixed(2);
 
-                // label goes on the outer side, and flips inward when it would run off the edge
-                const width = tool.name.length * CHAR_WIDTH;
+                // label goes on the outer side, or under the dot when it would run off the edge
+                const chars = tool.name.length + (scoreText ? scoreText.length + 1 : 0);
+                const width = chars * fontSize * CHAR_RATIO;
                 const outward = x >= 0 ? 1 : -1;
-                const fits = Math.abs(x) + LABEL_GAP + width <= HALF - 8;
-                const side = fits ? outward : -outward;
+                const fits = Math.abs(x) + LABEL_GAP + width <= HALF - EDGE;
+                const gap = LABEL_GAP + (small ? 6 : 0);
+                const labelPos = fits
+                    ? { x: outward * gap, y: 0, anchor: outward > 0 ? ("start" as const) : ("end" as const) }
+                    : { x: 0, y: (y >= 0 ? 1 : -1) * (gap + fontSize * 0.6), anchor: "middle" as const };
 
+                const classes = ["tool", isMatch && "is-match", !state && "is-idle", activeId === tool.id && "is-active"];
                 return (
-                    <g key={tool.id} className={`tool${isMatch ? " is-match" : ""}${state ? "" : " is-idle"}`}>
+                    <g
+                        key={tool.id}
+                        className={classes.filter(Boolean).join(" ")}
+                        onMouseEnter={() => onHover?.(tool.id)}
+                        onMouseLeave={() => onHover?.(null)}
+                        onClick={() => onPick?.(tool.id)}
+                    >
                         <line
                             className="ray"
                             x2={1}
@@ -62,13 +104,17 @@ export default function ToolMap({ tools, state, label, loading = false }: Props)
                             style={{ transform: `rotate(${angle}rad) scaleX(${isMatch ? r : 0})` }}
                         />
                         <g className="dot" style={{ transform: `translate(${x}px, ${y}px)` }}>
-                            <circle r={7} />
+                            <circle className="ring" r={small ? 18 : 13} />
+                            <circle r={small ? 10 : 7} />
                             <text
-                                x={side * LABEL_GAP}
+                                x={labelPos.x}
+                                y={labelPos.y}
+                                fontSize={fontSize}
                                 dominantBaseline="central"
-                                textAnchor={side > 0 ? "start" : "end"}
+                                textAnchor={labelPos.anchor}
                             >
                                 {tool.name}
+                                {scoreText && <tspan className="label-score" dx={fontSize * 0.4}>{scoreText}</tspan>}
                             </text>
                         </g>
                     </g>
@@ -77,8 +123,8 @@ export default function ToolMap({ tools, state, label, loading = false }: Props)
 
             <g className={`query${state ? "" : " is-idle"}${loading ? " is-loading" : ""}`}>
                 <circle className="pulse" r={9} />
-                <circle r={9} />
-                <text y={28} textAnchor="middle">your query</text>
+                <circle r={small ? 12 : 9} />
+                <text y={small ? 44 : 30} fontSize={small ? 20 : 14} textAnchor="middle">your query</text>
             </g>
         </svg>
     );
