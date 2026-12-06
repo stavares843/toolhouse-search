@@ -14,6 +14,10 @@ const runSearch = (text: string): Promise<SearchResponse> =>
 const MAX_LENGTH = 200; // same limit as the API
 const EXAMPLES = ["summarize an article", "remove the background from a photo", "why does my app crash", "turn a podcast into text"];
 const CLOSEST = 5; // always shown, even when nothing reaches the threshold
+const LIVE_DELAY = 250; // ms after the last keystroke before searching as you type
+const LIVE_MIN = 3; // characters needed before searching as you type
+const AUTOPLAY_EVERY = 3000; // ms between examples when autoplay is on
+const LOADING_MODEL = "Loading the model (about 23 MB, first search only)...";
 
 type Done = { kind: "done"; query: string } & SearchResponse;
 type Status =
@@ -46,6 +50,12 @@ export default function Search() {
     const [last, setLast] = useState<Done | null>(null);
     const latest = useRef(0);
     const [download, setDownload] = useState<DownloadProgress | null>(null);
+    // search as you type only once the model is in memory, so typing never starts a download
+    const [ready, setReady] = useState(Boolean(API_URL));
+    const [autoplay, setAutoplay] = useState(false);
+    const typingTimer = useRef<number | undefined>(undefined);
+    const queryRef = useRef(query);
+    queryRef.current = query;
 
     useEffect(() => {
         if (API_URL) return;
@@ -53,17 +63,24 @@ export default function Search() {
         return () => onDemoProgress(null);
     }, []);
 
-    const search = async (text: string) => {
+    useEffect(() => () => window.clearTimeout(typingTimer.current), []);
+
+    const prepare = async () => {
+        if (API_URL) return;
+        await loadDemoModel();
+        setReady(true);
+    };
+
+    /** `live` searches (typing, autoplay) keep the current status until the answer arrives, to avoid flicker. */
+    const search = async (text: string, live = false) => {
         const q = text.trim();
         if (!q) return;
+        window.clearTimeout(typingTimer.current);
         const id = ++latest.current; // ignore answers to older searches
-        setStatus({
-            kind: "loading",
-            message: API_URL ? "Searching..." : "Loading the model (about 23 MB, first search only)...",
-        });
+        if (!live) setStatus({ kind: "loading", message: ready ? "Searching..." : LOADING_MODEL });
         try {
-            if (!API_URL) await loadDemoModel();
-            if (id === latest.current) setStatus({ kind: "loading", message: "Searching..." });
+            await prepare();
+            if (id === latest.current && !live) setStatus({ kind: "loading", message: "Searching..." });
             const response = await runSearch(q);
             if (id === latest.current) {
                 const done: Done = { kind: "done", query: q, ...response };
@@ -80,12 +97,51 @@ export default function Search() {
 
     const onChange = (value: string) => {
         setQuery(value);
+        setAutoplay(false);
+        window.clearTimeout(typingTimer.current);
         if (!value.trim()) {
             latest.current++;
             setStatus({ kind: "idle" });
             setLast(null);
+        } else if (ready && value.trim().length >= LIVE_MIN) {
+            typingTimer.current = window.setTimeout(() => search(value, true), LIVE_DELAY);
         }
     };
+
+    // if the model finishes loading while the user is still typing, show results for what they typed
+    useEffect(() => {
+        if (ready && latest.current === 0 && queryRef.current.trim().length >= LIVE_MIN) search(queryRef.current, true);
+    }, [ready]);
+
+    // autoplay cycles through the examples until it is switched off or the user types or clicks an example
+    useEffect(() => {
+        if (!autoplay) return;
+        let cancelled = false;
+        let interval: number | undefined;
+        let next = 0;
+        const step = () => {
+            const example = EXAMPLES[next++ % EXAMPLES.length];
+            setQuery(example);
+            search(example, true);
+        };
+        if (!ready) setStatus({ kind: "loading", message: LOADING_MODEL });
+        prepare().then(
+            () => {
+                if (cancelled) return;
+                step();
+                interval = window.setInterval(step, AUTOPLAY_EVERY);
+            },
+            () => {
+                if (cancelled) return;
+                setAutoplay(false);
+                setStatus({ kind: "error", message: "The model could not be loaded. Please try again." });
+            },
+        );
+        return () => {
+            cancelled = true;
+            window.clearInterval(interval);
+        };
+    }, [autoplay]);
 
     const loading = status.kind === "loading";
     const matchIds = new Set(last?.results.map((hit) => hit.id));
@@ -95,7 +151,10 @@ export default function Search() {
     const [hoverId, setHoverId] = useState<number | null>(null);
     const [pinnedId, setPinnedId] = useState<number | null>(null);
     const activeId = hoverId ?? pinnedId;
-    const [closed, setClosed] = useState<Set<string>>(() => new Set());
+    // on phones the map comes after the list, so the groups start collapsed to keep it close
+    const [closed, setClosed] = useState<Set<string>>(
+        () => new Set(window.matchMedia("(max-width: 860px)").matches ? CATEGORIES : []),
+    );
     const toggleGroup = (category: string) =>
         setClosed((current) => {
             const next = new Set(current);
@@ -148,6 +207,7 @@ export default function Search() {
                     role="search"
                     onSubmit={(e) => {
                         e.preventDefault();
+                        setAutoplay(false);
                         search(query);
                     }}
                 >
@@ -161,7 +221,7 @@ export default function Search() {
                         autoComplete="off"
                         onChange={(e) => onChange(e.target.value)}
                         onFocus={() => {
-                            if (!API_URL) loadDemoModel().catch(() => {}); // start the download early
+                            prepare().catch(() => {}); // start the download early
                         }}
                     />
                     <button type="submit" className="primary" disabled={loading || !query.trim()}>
@@ -175,15 +235,30 @@ export default function Search() {
                         <button
                             key={example}
                             type="button"
+                            className={last?.query === example && query === example ? "is-current" : undefined}
                             onClick={() => {
+                                setAutoplay(false);
                                 setQuery(example);
-                                search(example);
+                                search(example, ready); // instant once the model is loaded
                             }}
                         >
                             {example}
                         </button>
                     ))}
+                    <label className="autoplay">
+                        <input
+                            type="checkbox"
+                            role="switch"
+                            checked={autoplay}
+                            onChange={(e) => setAutoplay(e.target.checked)}
+                        />
+                        <span className="switch" aria-hidden="true" />
+                        Autoplay examples
+                    </label>
                 </div>
+                {ready && (
+                    <p className="live-hint">Results update as you type.</p>
+                )}
 
                 <div className="feedback">
                     <p className={`status${status.kind === "error" ? " error" : ""}`} role="status" aria-live="polite">

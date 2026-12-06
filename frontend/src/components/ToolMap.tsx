@@ -15,6 +15,7 @@ const R_CATEGORY = HALF - 22;
 // before any search the dots sit outside the match line, at staggered distances
 const IDLE_RADII = [158, 214, 182, 238, 170, 200];
 const LABELED = 8; // the best scoring tools get a label; the rest are dots with a tooltip
+const LABELED_SMALL = 5; // fewer on phones, where the text is drawn larger
 const LABEL_GAP = 16;
 const EDGE = 12; // labels stay at least this far from the edge of the map
 const CHAR_RATIO = 0.56; // rough width of an Inter character per unit of font size
@@ -107,7 +108,7 @@ export default function ToolMap({ tools, state, label, loading = false, activeId
     const fontSize = small ? 22 : 14;
     const noteSize = small ? 21 : 13;
     const categorySize = small ? 19 : 12;
-    const labeled = new Set(state ? [...state.matchIds, ...topIds(state.scores, LABELED)] : []);
+    const labeled = new Set(state ? [...state.matchIds, ...topIds(state.scores, small ? LABELED_SMALL : LABELED)] : []);
 
     const labelFor = (name: string, scoreText: string, x: number, y: number) => {
         // the label goes on the outer side, or above/below the dot when it would run off the edge
