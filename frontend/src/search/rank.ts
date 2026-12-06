@@ -1,4 +1,4 @@
-import type { Tool } from "./types";
+import type { SearchResponse, Tool } from "./types";
 
 // Mirrors backend/app/search.py so the demo and the API return the same results.
 export const THRESHOLD = 0.5; // minimum cosine similarity for a semantic match
@@ -35,11 +35,15 @@ function dot(a: number[], b: number[]): number {
 }
 
 /** Vectors must be normalized, so the dot product is the cosine similarity. */
-export function rank(query: string, queryVector: number[], toolVectors: number[][], tools: Tool[]): Tool[] {
+export function rank(query: string, queryVector: number[], toolVectors: number[][], tools: Tool[]): SearchResponse {
+    const scores: Record<string, number> = {};
+    tools.forEach((tool, i) => {
+        scores[tool.id] = dot(queryVector, toolVectors[i]);
+    });
+    const withScore = (tool: Tool) => ({ ...tool, score: scores[tool.id] });
     const hits = tools
-        .map((tool, i) => ({ tool, score: dot(queryVector, toolVectors[i]) }))
-        .filter((h) => h.score >= THRESHOLD)
-        .sort((a, b) => b.score - a.score)
-        .map((h) => h.tool);
-    return hits.length > 0 ? hits : keywordMatches(query, tools);
+        .filter((t) => scores[t.id] >= THRESHOLD)
+        .sort((a, b) => scores[b.id] - scores[a.id]);
+    const results = (hits.length > 0 ? hits : keywordMatches(query, tools)).map(withScore);
+    return { results, scores };
 }

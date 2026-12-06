@@ -1,24 +1,43 @@
 import { useRef, useState } from "react";
 import { searchApi } from "../search/api";
+import { TOOLS } from "../search/catalog";
 import { loadDemoModel, searchDemo } from "../search/demo";
-import type { Tool } from "../search/types";
+import { THRESHOLD } from "../search/rank";
+import type { Hit, SearchResponse } from "../search/types";
+import ToolMap, { type MapState } from "./ToolMap";
 
 // With no API URL (e.g. the GitHub Pages build) search runs in the browser.
 const API_URL = import.meta.env.VITE_API_URL;
-const runSearch = (text: string) => (API_URL ? searchApi(API_URL, text) : searchDemo(text));
+const runSearch = (text: string): Promise<SearchResponse> =>
+    API_URL ? searchApi(API_URL, text) : searchDemo(text);
 
 const MAX_LENGTH = 200; // same limit as the API
 const EXAMPLES = ["machine learning", "summarize an article", "virtual helper"];
 
+type Done = { kind: "done"; query: string } & SearchResponse;
 type Status =
     | { kind: "idle" }
     | { kind: "loading"; message: string }
-    | { kind: "done"; query: string; results: Tool[] }
+    | Done
     | { kind: "error"; message: string };
+
+const formatScore = (hit: Hit) => (hit.score >= THRESHOLD ? hit.score.toFixed(2) : "word match");
+
+function mapLabel(last: Done | null): string {
+    const total = `${TOOLS.length} tools`;
+    if (!last) return `Map of ${total}. Search to place your query in the center; closer tools are more similar.`;
+    if (last.results.length === 0) {
+        return `Map of ${total} around "${last.query}". None are inside the 0.50 match line.`;
+    }
+    const names = last.results.map((hit) => `${hit.name} (${formatScore(hit)})`).join(", ");
+    return `Map of ${total} around "${last.query}". Inside the 0.50 match line: ${names}. The rest are too far.`;
+}
 
 export default function Search() {
     const [query, setQuery] = useState("");
     const [status, setStatus] = useState<Status>({ kind: "idle" });
+    // the map keeps the last answer while a new search runs, so the dots move from where they were
+    const [last, setLast] = useState<Done | null>(null);
     const latest = useRef(0);
 
     const search = async (text: string) => {
@@ -32,8 +51,12 @@ export default function Search() {
         try {
             if (!API_URL) await loadDemoModel();
             if (id === latest.current) setStatus({ kind: "loading", message: "Searching..." });
-            const results = await runSearch(q);
-            if (id === latest.current) setStatus({ kind: "done", query: q, results });
+            const response = await runSearch(q);
+            if (id === latest.current) {
+                const done: Done = { kind: "done", query: q, ...response };
+                setStatus(done);
+                setLast(done);
+            }
         } catch (err) {
             console.error("Search failed:", err);
             if (id === latest.current) {
@@ -47,82 +70,102 @@ export default function Search() {
         if (!value.trim()) {
             latest.current++;
             setStatus({ kind: "idle" });
+            setLast(null);
         }
     };
 
     const loading = status.kind === "loading";
+    const mapState: MapState = last && {
+        scores: last.scores,
+        matchIds: new Set(last.results.map((hit) => hit.id)),
+    };
 
     return (
-        <main className="page">
-            <h1 className="title">Toolhouse Search</h1>
-            <p className="subtitle">Describe what you need and find the right tool.</p>
+        <div className="app">
+            <main className="panel">
+                <h1 className="title">Find the right tool</h1>
+                <p className="subtitle">Your words land on a map of the catalog. The closest tools are the matches.</p>
 
-            <form
-                className="search-box"
-                role="search"
-                onSubmit={(e) => {
-                    e.preventDefault();
-                    search(query);
-                }}
-            >
-                <label htmlFor="query" className="visually-hidden">Search for tools</label>
-                <input
-                    id="query"
-                    type="search"
-                    placeholder="Search for tools..."
-                    value={query}
-                    maxLength={MAX_LENGTH}
-                    autoComplete="off"
-                    onChange={(e) => onChange(e.target.value)}
-                    onFocus={() => {
-                        if (!API_URL) loadDemoModel().catch(() => {}); // start the download early
+                <form
+                    className="search-form"
+                    role="search"
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        search(query);
                     }}
-                />
-                <button type="submit" disabled={loading || !query.trim()}>
-                    {loading ? "Searching" : "Search"}
-                </button>
-            </form>
-
-            <div className="examples">
-                <span>Try</span>
-                {EXAMPLES.map((example) => (
-                    <button
-                        key={example}
-                        type="button"
-                        onClick={() => {
-                            setQuery(example);
-                            search(example);
+                >
+                    <label htmlFor="query" className="field-label">What do you need?</label>
+                    <input
+                        id="query"
+                        type="search"
+                        placeholder="e.g. summarize an article"
+                        value={query}
+                        maxLength={MAX_LENGTH}
+                        autoComplete="off"
+                        onChange={(e) => onChange(e.target.value)}
+                        onFocus={() => {
+                            if (!API_URL) loadDemoModel().catch(() => {}); // start the download early
                         }}
-                    >
-                        {example}
+                    />
+                    <button type="submit" className="primary" disabled={loading || !query.trim()}>
+                        {loading ? "Placing..." : "Place on the map"}
                     </button>
-                ))}
-            </div>
+                </form>
 
-            <p className={`status${status.kind === "error" ? " error" : ""}`} role="status" aria-live="polite">
-                {status.kind === "loading" && status.message}
-                {status.kind === "error" && status.message}
-                {status.kind === "done" && status.results.length === 0 && `No tools match "${status.query}".`}
-                {status.kind === "done" && status.results.length > 0 &&
-                    `${status.results.length} ${status.results.length === 1 ? "tool" : "tools"} found`}
-            </p>
+                <p className={`status${status.kind === "error" ? " error" : ""}`} role="status" aria-live="polite">
+                    {status.kind === "loading" && status.message}
+                    {status.kind === "error" && status.message}
+                    {status.kind === "done" && status.results.length === 0 &&
+                        `No tools match "${status.query}". The map still shows how close each one is.`}
+                    {status.kind === "done" && status.results.length > 0 &&
+                        `${status.results.length} ${status.results.length === 1 ? "match" : "matches"} for "${status.query}"`}
+                </p>
 
-            {status.kind === "done" && (
-                <ul className="results">
-                    {status.results.map((tool) => (
-                        <li key={tool.id} className="result">
-                            <h2>{tool.name}</h2>
-                            <p>{tool.description}</p>
-                        </li>
+                {status.kind === "done" && status.results.length > 0 && (
+                    <ul className="results">
+                        {status.results.map((hit) => (
+                            <li key={hit.id} className="result">
+                                <div className="result-head">
+                                    <h2>{hit.name}</h2>
+                                    <span className="score">{formatScore(hit)}</span>
+                                </div>
+                                <p>{hit.description}</p>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+
+                <div className="examples">
+                    <span>Try</span>
+                    {EXAMPLES.map((example) => (
+                        <button
+                            key={example}
+                            type="button"
+                            onClick={() => {
+                                setQuery(example);
+                                search(example);
+                            }}
+                        >
+                            {example}
+                        </button>
                     ))}
-                </ul>
-            )}
+                </div>
 
-            <p className="mode">
-                {API_URL
-                    ? "Results come from the FastAPI backend (FAISS + all-MiniLM-L6-v2)."
-                    : "Demo mode: search runs in your browser with all-MiniLM-L6-v2. No data leaves the page."}
-            </p>
-        </main>
+                <p className="mode">
+                    {API_URL
+                        ? "Results come from the FastAPI backend (FAISS + all-MiniLM-L6-v2)."
+                        : "Demo mode: search runs in your browser with all-MiniLM-L6-v2. No data leaves the page."}
+                </p>
+            </main>
+
+            <section className="map" aria-label="Similarity map">
+                <ToolMap tools={TOOLS} state={mapState} label={mapLabel(last)} />
+                <ul className="legend" aria-hidden="true">
+                    <li><span className="swatch swatch-match" />match</li>
+                    <li><span className="swatch swatch-far" />too far</li>
+                    <li><span className="swatch swatch-line" />0.50 match line</li>
+                </ul>
+            </section>
+        </div>
     );
 }

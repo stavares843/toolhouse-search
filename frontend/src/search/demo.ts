@@ -1,11 +1,10 @@
-import toolsData from "../../../data/tools.json";
+import { TOOLS as tools } from "./catalog";
 import { rank, toolText } from "./rank";
-import type { Tool } from "./types";
+import type { SearchResponse } from "./types";
 
 // Same model as the backend (sentence-transformers all-MiniLM-L6-v2), as ONNX for the browser.
 // Keep tool text in sync with backend/app/search.py.
 const MODEL = "Xenova/all-MiniLM-L6-v2";
-const tools: Tool[] = toolsData;
 
 type Embed = (texts: string[]) => Promise<number[][]>;
 let loading: Promise<{ embed: Embed; toolVectors: number[][] }> | null = null;
@@ -30,9 +29,9 @@ export function loadDemoModel() {
     return loading;
 }
 
-export async function searchDemo(text: string): Promise<Tool[]> {
+export async function searchDemo(text: string): Promise<SearchResponse> {
     const query = text.trim();
-    if (!query) return [];
+    if (!query) return { results: [], scores: {} };
     const { embed, toolVectors } = await loadDemoModel();
     const [queryVector] = await embed([query]);
     return rank(query, queryVector, toolVectors, tools);
