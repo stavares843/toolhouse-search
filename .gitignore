@@ -6,5 +6,5 @@ __pycache__/
 venv/
 .venv/
 .env
-.env.local
+*.local
 .DS_Store
