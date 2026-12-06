@@ -1,7 +1,7 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { searchApi } from "../search/api";
 import { TOOLS } from "../search/catalog";
-import { loadDemoModel, searchDemo } from "../search/demo";
+import { type DownloadProgress, loadDemoModel, onDemoProgress, searchDemo } from "../search/demo";
 import { THRESHOLD } from "../search/rank";
 import type { Hit, SearchResponse } from "../search/types";
 import ToolMap, { type MapState } from "./ToolMap";
@@ -21,6 +21,7 @@ type Status =
     | Done
     | { kind: "error"; message: string };
 
+const mb = (bytes: number) => (bytes / 1e6).toFixed(1);
 const formatScore = (hit: Hit) => (hit.score >= THRESHOLD ? hit.score.toFixed(2) : "word match");
 
 function mapLabel(last: Done | null): string {
@@ -39,6 +40,13 @@ export default function Search() {
     // the map keeps the last answer while a new search runs, so the dots move from where they were
     const [last, setLast] = useState<Done | null>(null);
     const latest = useRef(0);
+    const [download, setDownload] = useState<DownloadProgress | null>(null);
+
+    useEffect(() => {
+        if (API_URL) return;
+        onDemoProgress(setDownload);
+        return () => onDemoProgress(null);
+    }, []);
 
     const search = async (text: string) => {
         const q = text.trim();
@@ -46,7 +54,7 @@ export default function Search() {
         const id = ++latest.current; // ignore answers to older searches
         setStatus({
             kind: "loading",
-            message: API_URL ? "Searching..." : "Loading the model on first search, then searching...",
+            message: API_URL ? "Searching..." : "Loading the model (about 23 MB, first search only)...",
         });
         try {
             if (!API_URL) await loadDemoModel();
@@ -121,6 +129,12 @@ export default function Search() {
                         `${status.results.length} ${status.results.length === 1 ? "match" : "matches"} for "${status.query}"`}
                 </p>
 
+                {loading && download && download.loaded < download.total && (
+                    <p className="progress" aria-hidden="true">
+                        Downloaded {mb(download.loaded)} of {mb(download.total)} MB
+                    </p>
+                )}
+
                 {status.kind === "done" && status.results.length > 0 && (
                     <ul className="results">
                         {status.results.map((hit) => (
@@ -159,7 +173,7 @@ export default function Search() {
             </main>
 
             <section className="map" aria-label="Similarity map">
-                <ToolMap tools={TOOLS} state={mapState} label={mapLabel(last)} />
+                <ToolMap tools={TOOLS} state={mapState} label={mapLabel(last)} loading={loading} />
                 <ul className="legend" aria-hidden="true">
                     <li><span className="swatch swatch-match" />match</li>
                     <li><span className="swatch swatch-far" />too far</li>

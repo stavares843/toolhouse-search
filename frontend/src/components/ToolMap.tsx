@@ -21,6 +21,7 @@ type Props = {
     tools: Tool[];
     state: MapState;
     label: string;
+    loading?: boolean;
 };
 
 function radiusFor(score: number | undefined, isMatch: boolean): number {
@@ -31,7 +32,7 @@ function radiusFor(score: number | undefined, isMatch: boolean): number {
     return Math.min(R_MAX, Math.max(R_MIN, r));
 }
 
-export default function ToolMap({ tools, state, label }: Props) {
+export default function ToolMap({ tools, state, label, loading = false }: Props) {
     // fixed, evenly spaced angle per tool, ordered by id so it never moves between searches
     const ordered = [...tools].sort((a, b) => a.id - b.id);
 
@@ -74,7 +75,8 @@ export default function ToolMap({ tools, state, label }: Props) {
                 );
             })}
 
-            <g className={`query${state ? "" : " is-idle"}`}>
+            <g className={`query${state ? "" : " is-idle"}${loading ? " is-loading" : ""}`}>
+                <circle className="pulse" r={9} />
                 <circle r={9} />
                 <text y={28} textAnchor="middle">your query</text>
             </g>
