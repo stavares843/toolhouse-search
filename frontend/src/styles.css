@@ -449,6 +449,8 @@ button, input { font: inherit; }
 .tool { cursor: pointer; }
 .tool text { fill: var(--muted); opacity: 0; transition: opacity 250ms ease; pointer-events: none; }
 .tool.has-label text { opacity: 1; }
+.tool .leader { stroke: var(--muted); stroke-width: 1; opacity: 0; pointer-events: none; transition: opacity 250ms ease; }
+.tool.has-label .leader { opacity: 0.6; }
 .tool .label-score { font-variant-numeric: tabular-nums; }
 .tool .ring { fill: none; stroke: var(--accent); stroke-width: 2; opacity: 0; }
 .tool.is-active .ring { opacity: 1; }

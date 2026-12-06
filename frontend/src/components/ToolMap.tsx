@@ -10,8 +10,8 @@ const MARGIN = 4; // space between the sector circle and the edge of the contain
 const IDLE_RADII = [0.46, 0.63, 0.54, 0.7, 0.5, 0.59];
 const LABELED = 8; // the best scoring tools get a label; the rest are dots with a tooltip
 const LABELED_SMALL = 5; // fewer on small maps
-const LABEL_GAP = 16;
-const EDGE = 8; // labels stay at least this far from the edge of the map
+const EDGE = 6; // labels stay at least this far from the edge of the map
+const LEADER_MIN = 3; // a label moved further than this from its dot gets a leader line
 const CHAR_RATIO = 0.56; // rough width of an Inter character per unit of font size
 
 /** Subtle sector colors, one per category, picked to sit apart from the amber accent and the match blue. */
@@ -90,6 +90,66 @@ function wedge(index: number, r: number): string {
     return `M0 0 L${a.x} ${a.y} A${r} ${r} 0 0 1 ${b.x} ${b.y} Z`;
 }
 
+type Box = { x0: number; y0: number; x1: number; y1: number };
+const overlaps = (a: Box, b: Box, pad = 0) =>
+    a.x0 < b.x1 + pad && b.x0 < a.x1 + pad && a.y0 < b.y1 + pad && b.y0 < a.y1 + pad;
+const around = (x: number, y: number, rx: number, ry = rx): Box => ({ x0: x - rx, y0: y - ry, x1: x + rx, y1: y + ry });
+
+type LabelItem = { id: number; x: number; y: number; width: number };
+type LabelSpot = { side: 1 | -1; dy: number };
+
+/**
+ * Places labels one by one, in priority order. Each label goes on the outer side of its dot when it can,
+ * otherwise it is nudged up or down (or flipped to the other side) until it clears the labels already
+ * placed, the fixed obstacles and the labeled dots. Covering an unlabeled dot is allowed but costs extra.
+ */
+function placeLabels(
+    items: LabelItem[],
+    obstacles: Box[],
+    dots: { id: number; x: number; y: number; hard: boolean }[],
+    bounds: Box,
+    height: number,
+    gap: number,
+    dotSize: number,
+): Map<number, LabelSpot> {
+    const spots = new Map<number, LabelSpot>();
+    const placed: Box[] = [];
+    const reach = Math.ceil((height * 4) / 2);
+    for (const item of items) {
+        const preferred: 1 | -1 = item.x >= 0 ? 1 : -1;
+        let best: { spot: LabelSpot; box: Box; cost: number } | null = null;
+        for (const side of [preferred, -preferred as 1 | -1]) {
+            for (let step = 0; step <= reach; step++) {
+                for (const dy of step === 0 ? [0] : [step * 2, -step * 2]) {
+                    const cy = item.y + dy;
+                    const x0 = side > 0 ? item.x + gap : item.x - gap - item.width;
+                    const box = { x0, y0: cy - height / 2, x1: x0 + item.width, y1: cy + height / 2 };
+                    if (box.x0 < bounds.x0 || box.x1 > bounds.x1 || box.y0 < bounds.y0 || box.y1 > bounds.y1) continue;
+                    if (placed.some((other) => overlaps(box, other, 2))) continue;
+                    if (obstacles.some((other) => overlaps(box, other))) continue;
+                    let covered = 0;
+                    let blocked = false;
+                    for (const dot of dots) {
+                        if (dot.id === item.id || !overlaps(box, around(dot.x, dot.y, dotSize + 1))) continue;
+                        if (dot.hard) blocked = true;
+                        covered++;
+                    }
+                    if (blocked) continue;
+                    const cost = Math.abs(dy) + (side === preferred ? 0 : 24) + covered * 30;
+                    if (!best || cost < best.cost) best = { spot: { side, dy }, box, cost };
+                }
+            }
+        }
+        if (best) {
+            spots.set(item.id, best.spot);
+            placed.push(best.box);
+        } else {
+            spots.set(item.id, { side: preferred, dy: 0 }); // nowhere free: keep it next to its dot
+        }
+    }
+    return spots;
+}
+
 let canvas: CanvasRenderingContext2D | null = null;
 /** Width of a line of text in pixels, measured with the page font (a rough estimate if canvas is unavailable). */
 function textWidth(text: string, size: number, weight = 400): number {
@@ -147,18 +207,52 @@ export default function ToolMap({ tools, state, label, loading = false, activeId
     const halfW = Math.max(width / 2, half);
     const halfH = Math.max(height / 2, half);
 
-    const labelFor = (name: string, scoreText: string, x: number, y: number) => {
-        // the label goes on the outer side, or above/below the dot when it would run off the edge
-        const chars = name.length + (scoreText ? scoreText.length + 1 : 0);
-        const w = chars * fontSize * CHAR_RATIO;
-        const outward = x >= 0 ? 1 : -1;
-        const gap = LABEL_GAP;
-        if (Math.abs(x) + gap + w <= halfW - EDGE) {
-            return { x: outward * gap, y: 0, anchor: outward > 0 ? ("start" as const) : ("end" as const) };
-        }
-        const shift = Math.min(0, halfW - EDGE - w / 2 - Math.abs(x)) * outward; // keep it inside
-        return { x: shift, y: (y >= 0 ? 1 : -1) * (gap + fontSize * 0.6), anchor: "middle" as const };
-    };
+    // final dot positions, before the CSS transition gets them there
+    const at = new Map(
+        tools.map((tool) => {
+            const { angle, idle } = place.get(tool.id)!;
+            const r = entered ? radiusFor(state?.scores[tool.id], state?.matchIds.has(tool.id) ?? false, idle, g) : 0;
+            return [tool.id, polar(r, angle)] as const;
+        }),
+    );
+    const labelGap = g.dot + 8;
+    const labelHeight = Math.round(fontSize * 1.3);
+    const scoreOf = (id: number) => state?.scores[id] ?? -Infinity;
+    const isMatchId = (id: number) => state?.matchIds.has(id) ?? false;
+    // matches first, then the closest tools, then the one under the pointer
+    const order = [...labeled].sort((a, b) => Number(isMatchId(b)) - Number(isMatchId(a)) || scoreOf(b) - scoreOf(a));
+    if (activeId !== null && !labeled.has(activeId)) order.push(activeId);
+    const items = order.flatMap((id) => {
+        const tool = tools.find((t) => t.id === id);
+        if (!tool) return [];
+        const weight = isMatchId(id) ? 700 : 400;
+        const score = state?.scores[id];
+        const width =
+            textWidth(tool.name, fontSize, weight) +
+            (score === undefined ? 0 : fontSize * 0.4 + textWidth(score.toFixed(2), fontSize, weight));
+        return [{ id, ...at.get(id)!, width: width + 2 }];
+    });
+    const caption = { y: 9 + fontSize + 4, w: textWidth("your query", fontSize, 600) };
+    const obstacles: Box[] = [
+        around(0, 0, 13),
+        { x0: -caption.w / 2 - 2, y0: caption.y - fontSize, x1: caption.w / 2 + 2, y1: caption.y + fontSize * 0.3 },
+        around(note.x, 0, note.w / 2, note.h / 2),
+        ...CATEGORIES.map((category, c) => {
+            const p = polar(g.rCategory, sectorStart(c) + SPAN / 2);
+            const w = textWidth(category.toUpperCase(), categorySize, 600) + category.length * categorySize * 0.06;
+            const x0 = p.x > 10 ? p.x - w : p.x < -10 ? p.x : p.x - w / 2;
+            return { x0, y0: p.y - categorySize * 0.7, x1: x0 + w, y1: p.y + categorySize * 0.7 };
+        }),
+    ];
+    const spots = placeLabels(
+        items,
+        obstacles,
+        tools.map((tool) => ({ id: tool.id, ...at.get(tool.id)!, hard: labeled.has(tool.id) })),
+        { x0: -halfW + EDGE, y0: -halfH + EDGE, x1: halfW - EDGE, y1: halfH - EDGE },
+        labelHeight,
+        labelGap,
+        g.dot,
+    );
 
     return (
         <div className="map-box" ref={boxRef}>
@@ -216,9 +310,9 @@ export default function ToolMap({ tools, state, label, loading = false, activeId
                 const isClose = state?.closeIds.has(tool.id) ?? false;
                 const isActive = activeId === tool.id;
                 const r = entered ? radiusFor(score, isMatch, idle, g) : 0;
-                const { x, y } = polar(r, angle);
+                const { x, y } = at.get(tool.id)!;
                 const scoreText = score === undefined ? "" : score.toFixed(2);
-                const pos = labelFor(tool.name, scoreText, x, y);
+                const spot = spots.get(tool.id) ?? { side: x >= 0 ? 1 : -1, dy: 0 };
 
                 const classes = [
                     "tool",
@@ -250,12 +344,21 @@ export default function ToolMap({ tools, state, label, loading = false, activeId
                                 <circle className="ring" r={g.dot + 5} />
                                 <circle className="core" r={g.dot} />
                             </g>
+                            {Math.abs(spot.dy) > LEADER_MIN && (
+                                <line
+                                    className="leader"
+                                    x1={spot.side * (g.dot + 2)}
+                                    y1={0}
+                                    x2={spot.side * (labelGap - 3)}
+                                    y2={spot.dy}
+                                />
+                            )}
                             <text
-                                x={pos.x}
-                                y={pos.y}
+                                x={spot.side * labelGap}
+                                y={spot.dy}
                                 fontSize={fontSize}
                                 dominantBaseline="central"
-                                textAnchor={pos.anchor}
+                                textAnchor={spot.side > 0 ? "start" : "end"}
                             >
                                 {tool.name}
                                 {scoreText && <tspan className="label-score" dx={fontSize * 0.4}>{scoreText}</tspan>}
