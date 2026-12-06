@@ -166,13 +166,58 @@ button, input { font: inherit; }
     font-weight: 700;
 }
 
+.groups { display: grid; gap: 10px; }
+
+.group-title { margin: 0; font-size: inherit; }
+
+.group-title button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--cat);
+    border-radius: 8px;
+    color: var(--text);
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+}
+
+.group-title button:hover { border-color: var(--border-strong); border-left-color: var(--cat); }
+
+.chevron {
+    width: 8px;
+    height: 8px;
+    border-right: 2px solid var(--muted);
+    border-bottom: 2px solid var(--muted);
+    transform: rotate(-45deg);
+    transition: transform 200ms ease;
+}
+
+.group-title [aria-expanded="true"] .chevron { transform: rotate(45deg); }
+
+.group-name { flex: 1; }
+
+.group-count {
+    color: var(--muted);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+
 .catalog ul {
     display: grid;
     gap: 8px;
-    margin: 0;
+    margin: 8px 0 0;
     padding: 0;
     list-style: none;
 }
+
+.catalog ul[hidden] { display: none; }
 
 .tool-item {
     display: grid;
@@ -191,6 +236,7 @@ button, input { font: inherit; }
 .tool-item:hover,
 .tool-item.is-active { border-color: var(--accent); }
 .tool-item.is-match { border-left-color: var(--match); }
+.tool-item.is-close { border-left-style: dashed; border-left-color: var(--match); }
 .tool-item.is-active { border-left-color: var(--accent); }
 
 .tool-head {
@@ -213,6 +259,7 @@ button, input { font: inherit; }
 }
 
 .tool-item.is-match .tool-score { color: var(--match); font-weight: 600; }
+.tag-close { border-style: dashed; color: var(--match); }
 
 .tag {
     padding: 1px 7px;
@@ -306,7 +353,29 @@ button, input { font: inherit; }
     transition: transform 650ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms ease;
 }
 
-.tool .dot circle { fill: var(--far); }
+.sector { fill: var(--cat); fill-opacity: 0.045; }
+.sector-edge { stroke: var(--border); stroke-width: 1; }
+.map-svg .sector-label {
+    fill: var(--cat);
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    opacity: 0.85;
+}
+
+.tool .core { fill: var(--cat); opacity: 0.5; transition: fill 300ms ease, opacity 300ms ease; }
+.tool .hit { fill: transparent; }
+.tool.is-idle .core { opacity: 0.8; }
+.tool.is-hidden { opacity: 0; }
+.tool { transition: opacity 600ms ease; }
+
+/* gentle drift before the first search, so the map is not frozen */
+.tool.is-idle .drift { animation: drift 4s ease-in-out infinite alternate; }
+
+@keyframes drift {
+    from { transform: translate(-2px, 1.5px); }
+    to { transform: translate(2px, -1.5px); }
+}
 
 .map-svg text {
     paint-order: stroke;
@@ -316,7 +385,8 @@ button, input { font: inherit; }
 }
 
 .tool { cursor: pointer; }
-.tool text { fill: var(--muted); }
+.tool text { fill: var(--muted); opacity: 0; transition: opacity 250ms ease; pointer-events: none; }
+.tool.has-label text { opacity: 1; }
 .tool .label-score { font-variant-numeric: tabular-nums; }
 .tool .ring { fill: none; stroke: var(--accent); stroke-width: 2; opacity: 0; }
 .tool.is-active .ring { opacity: 1; }
@@ -333,11 +403,12 @@ button, input { font: inherit; }
 }
 
 .tool.is-match .ray { opacity: 0.85; }
-.tool.is-match .dot circle { fill: var(--match); }
+.tool.is-match .core { fill: var(--match); opacity: 1; }
+.tool.is-close .core { fill: var(--bg); stroke: var(--match); stroke-width: 2.5; opacity: 1; }
+.tool.is-close text { fill: var(--text); }
 .tool.is-match text { fill: var(--text); font-weight: 700; }
 .tool.is-match .label-score { fill: var(--match); }
 .tool.is-match.is-active text { fill: var(--accent); }
-.tool.is-idle text { opacity: 0.75; }
 
 .query circle {
     fill: var(--accent);
@@ -387,7 +458,8 @@ button, input { font: inherit; }
 .swatch { display: inline-block; }
 .swatch-match, .swatch-far { width: 10px; height: 10px; border-radius: 50%; }
 .swatch-match { background: var(--match); }
-.swatch-far { background: var(--far); }
+.swatch-far { background: var(--muted); opacity: 0.5; }
+.swatch-close { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--match); }
 .swatch-line { width: 22px; border-top: 2px dashed var(--accent); }
 
 @media (max-width: 860px) {
@@ -402,6 +474,11 @@ button, input { font: inherit; }
 
 @media (prefers-reduced-motion: reduce) {
     .tool .dot,
-    .tool .ray { transition: none; }
+    .tool .ray,
+    .tool,
+    .tool .core,
+    .tool text,
+    .chevron { transition: none; }
+    .tool.is-idle .drift { animation: none; }
     .query.is-loading circle.pulse { animation: none; opacity: 0.6; transform: scale(1.8); }
 }

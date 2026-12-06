@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { searchApi } from "../search/api";
-import { TOOLS } from "../search/catalog";
+import { CATEGORIES, TOOLS, topIds } from "../search/catalog";
 import { type DownloadProgress, loadDemoModel, onDemoProgress, searchDemo } from "../search/demo";
 import { THRESHOLD, THRESHOLD_TEXT } from "../search/rank";
 import type { Hit, SearchResponse } from "../search/types";
-import ToolMap, { type MapState } from "./ToolMap";
+import ToolMap, { categoryColor, type MapState } from "./ToolMap";
 
 // With no API URL (e.g. the GitHub Pages build) search runs in the browser.
 const API_URL = import.meta.env.VITE_API_URL;
@@ -12,7 +12,8 @@ const runSearch = (text: string): Promise<SearchResponse> =>
     API_URL ? searchApi(API_URL, text) : searchDemo(text);
 
 const MAX_LENGTH = 200; // same limit as the API
-const EXAMPLES = ["machine learning", "summarize an article", "virtual helper"];
+const EXAMPLES = ["summarize an article", "remove the background from a photo", "why does my app crash", "turn a podcast into text"];
+const CLOSEST = 5; // always shown, even when nothing reaches the threshold
 
 type Done = { kind: "done"; query: string } & SearchResponse;
 type Status =
@@ -24,14 +25,18 @@ type Status =
 const mb = (bytes: number) => (bytes / 1e6).toFixed(1);
 const formatScore = (hit: Hit) => (hit.score >= THRESHOLD ? hit.score.toFixed(2) : "word match");
 
+const byId = new Map(TOOLS.map((tool) => [tool.id, tool]));
+
 function mapLabel(last: Done | null): string {
-    const total = `${TOOLS.length} tools`;
+    const total = `${TOOLS.length} tools in ${CATEGORIES.length} categories (${CATEGORIES.join(", ")})`;
     if (!last) return `Map of ${total}. Search to place your query in the center; closer tools are more similar.`;
-    const scores = TOOLS.map((tool) => `${tool.name} ${last.scores[tool.id]?.toFixed(2)}`).join(", ");
     const matches = last.results.length
         ? `Matches: ${last.results.map((hit) => `${hit.name} (${formatScore(hit)})`).join(", ")}.`
         : `None are inside the ${THRESHOLD_TEXT} match line.`;
-    return `Map of ${total} around "${last.query}". ${matches} Scores: ${scores}.`;
+    const closest = topIds(last.scores, CLOSEST)
+        .map((id) => `${byId.get(id)?.name} ${last.scores[id].toFixed(2)}`)
+        .join(", ");
+    return `Map of ${total} around "${last.query}". ${matches} Closest: ${closest}.`;
 }
 
 export default function Search() {
@@ -84,12 +89,35 @@ export default function Search() {
 
     const loading = status.kind === "loading";
     const matchIds = new Set(last?.results.map((hit) => hit.id));
-    const mapState: MapState = last && { scores: last.scores, matchIds };
+    const closeIds = new Set(last ? topIds(last.scores, CLOSEST).filter((id) => !matchIds.has(id)) : []);
+    const mapState: MapState = last && { scores: last.scores, matchIds, closeIds };
     // hovering or focusing a tool (in the list or on the map) wins over the clicked one
     const [hoverId, setHoverId] = useState<number | null>(null);
     const [pinnedId, setPinnedId] = useState<number | null>(null);
     const activeId = hoverId ?? pinnedId;
+    const [closed, setClosed] = useState<Set<string>>(() => new Set());
+    const toggleGroup = (category: string) =>
+        setClosed((current) => {
+            const next = new Set(current);
+            if (!next.delete(category)) next.add(category);
+            return next;
+        });
     const togglePin = (id: number) => setPinnedId((current) => (current === id ? null : id));
+    // picking a dot on the map opens its group in the list
+    const pickOnMap = (id: number) => {
+        const category = byId.get(id)?.category;
+        if (category) setClosed((current) => (current.has(category) ? new Set([...current].filter((c) => c !== category)) : current));
+        togglePin(id);
+    };
+
+    // after a search, tools are sorted by score inside each group and groups by their best tool
+    const scoreOf = (id: number) => last?.scores[id] ?? 0;
+    const groups = CATEGORIES.map((category) => {
+        const members = TOOLS.filter((tool) => tool.category === category);
+        if (last) members.sort((a, b) => scoreOf(b.id) - scoreOf(a.id));
+        return { category, members, matches: members.filter((tool) => matchIds.has(tool.id)).length };
+    });
+    if (last) groups.sort((a, b) => scoreOf(b.members[0].id) - scoreOf(a.members[0].id));
 
     return (
         <div className="app">
@@ -102,14 +130,15 @@ export default function Search() {
                 <section className="how" aria-labelledby="how-title">
                     <h2 id="how-title" className="section-title">How it works</h2>
                     <ol>
-                        <li>The catalog has {TOOLS.length} tools, each with a short description.</li>
+                        <li>The catalog has {TOOLS.length} tools in {CATEGORIES.length} categories, each with a short description.</li>
                         <li>
                             A small AI model {API_URL ? "on the server" : "running in your browser"} turns your words and
                             each description into numbers that capture what they are about.
                         </li>
                         <li>
                             Tools whose description is close to your words land near your query. Inside the dashed
-                            circle (score {THRESHOLD_TEXT} or more) they count as a match.
+                            circle (score {THRESHOLD_TEXT} or more) they count as a match. The {CLOSEST} closest tools are
+                            always marked, even when none of them reach it.
                         </li>
                     </ol>
                 </section>
@@ -161,7 +190,7 @@ export default function Search() {
                         {status.kind === "loading" && status.message}
                         {status.kind === "error" && status.message}
                         {status.kind === "done" && status.results.length === 0 &&
-                            `No tools match "${status.query}". The map still shows how close each one is.`}
+                            `No tools reach ${THRESHOLD_TEXT} for "${status.query}". The ${CLOSEST} closest are marked on the map.`}
                         {status.kind === "done" && status.results.length > 0 &&
                             `${status.results.length} ${status.results.length === 1 ? "match" : "matches"} for "${status.query}"`}
                     </p>
@@ -174,43 +203,77 @@ export default function Search() {
 
                 <section className="catalog" aria-labelledby="catalog-title">
                     <h2 id="catalog-title" className="section-title">
-                        The catalog <span className="count">{TOOLS.length} tools</span>
+                        The catalog <span className="count">{TOOLS.length} tools in {CATEGORIES.length} categories</span>
                     </h2>
-                    <ul>
-                        {TOOLS.map((tool) => {
-                            const score = last?.scores[tool.id];
-                            const isMatch = matchIds.has(tool.id);
+                    <div className="groups">
+                        {groups.map(({ category, members, matches }) => {
+                            const open = !closed.has(category);
+                            const listId = `group-${category.toLowerCase().replace(/\W+/g, "-")}`;
                             return (
-                                <li key={tool.id}>
-                                    <button
-                                        type="button"
-                                        className={`tool-item${isMatch ? " is-match" : ""}${activeId === tool.id ? " is-active" : ""}`}
-                                        aria-pressed={pinnedId === tool.id}
-                                        onClick={() => togglePin(tool.id)}
-                                        onMouseEnter={() => setHoverId(tool.id)}
-                                        onMouseLeave={() => setHoverId(null)}
-                                        onFocus={() => setHoverId(tool.id)}
-                                        onBlur={() => setHoverId(null)}
-                                    >
-                                        <span className="tool-head">
-                                            <span className="tool-name">{tool.name}</span>
-                                            {score !== undefined && (
-                                                <span className="tool-score">
-                                                    {isMatch && (
-                                                        <span className="tag">
-                                                            {score >= THRESHOLD ? "match" : "word match"}
+                                <div key={category} className="group" style={{ "--cat": categoryColor(category) } as CSSProperties}>
+                                    <h3 className="group-title">
+                                        <button
+                                            type="button"
+                                            aria-expanded={open}
+                                            aria-controls={listId}
+                                            onClick={() => toggleGroup(category)}
+                                        >
+                                            <span className="chevron" aria-hidden="true" />
+                                            <span className="group-name">{category}</span>
+                                            <span className="group-count">
+                                                {last && matches > 0
+                                                    ? `${matches} ${matches === 1 ? "match" : "matches"}`
+                                                    : `${members.length} tools`}
+                                            </span>
+                                        </button>
+                                    </h3>
+                                    <ul id={listId} hidden={!open}>
+                                        {members.map((tool) => {
+                                            const score = last?.scores[tool.id];
+                                            const isMatch = matchIds.has(tool.id);
+                                            const isClose = closeIds.has(tool.id);
+                                            const classes = [
+                                                "tool-item",
+                                                isMatch && "is-match",
+                                                isClose && "is-close",
+                                                activeId === tool.id && "is-active",
+                                            ];
+                                            return (
+                                                <li key={tool.id}>
+                                                    <button
+                                                        type="button"
+                                                        className={classes.filter(Boolean).join(" ")}
+                                                        aria-pressed={pinnedId === tool.id}
+                                                        onClick={() => togglePin(tool.id)}
+                                                        onMouseEnter={() => setHoverId(tool.id)}
+                                                        onMouseLeave={() => setHoverId(null)}
+                                                        onFocus={() => setHoverId(tool.id)}
+                                                        onBlur={() => setHoverId(null)}
+                                                    >
+                                                        <span className="tool-head">
+                                                            <span className="tool-name">{tool.name}</span>
+                                                            {score !== undefined && (
+                                                                <span className="tool-score">
+                                                                    {isMatch && (
+                                                                        <span className="tag">
+                                                                            {score >= THRESHOLD ? "match" : "word match"}
+                                                                        </span>
+                                                                    )}
+                                                                    {isClose && <span className="tag tag-close">close</span>}
+                                                                    {score.toFixed(2)}
+                                                                </span>
+                                                            )}
                                                         </span>
-                                                    )}
-                                                    {score.toFixed(2)}
-                                                </span>
-                                            )}
-                                        </span>
-                                        <span className="tool-desc">{tool.description}</span>
-                                    </button>
-                                </li>
+                                                        <span className="tool-desc">{tool.description}</span>
+                                                    </button>
+                                                </li>
+                                            );
+                                        })}
+                                    </ul>
+                                </div>
                             );
                         })}
-                    </ul>
+                    </div>
                     {last && last.results.some((hit) => hit.score < THRESHOLD) && (
                         <p className="note">No tool reached {THRESHOLD_TEXT}, so tools sharing a word with your query are shown.</p>
                     )}
@@ -231,11 +294,12 @@ export default function Search() {
                     loading={loading}
                     activeId={activeId}
                     onHover={setHoverId}
-                    onPick={togglePin}
+                    onPick={pickOnMap}
                 />
                 <ul className="legend" aria-hidden="true">
                     <li><span className="swatch swatch-match" />match</li>
-                    <li><span className="swatch swatch-far" />too far</li>
+                    <li><span className="swatch swatch-close" />closest</li>
+                    <li><span className="swatch swatch-far" />other tools</li>
                     <li><span className="swatch swatch-line" />{THRESHOLD_TEXT} match line</li>
                 </ul>
             </section>
