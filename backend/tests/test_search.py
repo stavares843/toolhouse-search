@@ -111,3 +111,11 @@ def test_real_model():
     assert names(index.search("write unit tests"))[0] == "Test Generator"
     assert names(index.search("remove the background from a photo"))[0] == "Background Remover"
     assert index.search("to") == []
+
+
+def test_threshold_comes_from_shared_config():
+    import json
+    from app.search import DATA_DIR
+
+    assert THRESHOLD == json.loads((DATA_DIR / "config.json").read_text())["threshold"]
+    assert 0 < THRESHOLD < 1

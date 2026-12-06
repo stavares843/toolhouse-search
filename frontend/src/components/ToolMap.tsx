@@ -1,10 +1,10 @@
 import { useSyncExternalStore } from "react";
-import { THRESHOLD } from "../search/rank";
+import { THRESHOLD, THRESHOLD_TEXT } from "../search/rank";
 import type { Tool } from "../search/types";
 
 // The map is drawn in a square viewBox centered on the query.
 const HALF = 340;
-// Radius of the 0.50 match line. Distance is (1 - score) scaled so that score 0.50 lands exactly here.
+// Radius of the match line. Distance is (1 - score) scaled so that a score equal to THRESHOLD lands exactly here.
 const R_MATCH = 120;
 const PER_UNIT = R_MATCH / (1 - THRESHOLD);
 const R_MIN = 16; // keeps near-perfect matches off the query dot
@@ -57,7 +57,7 @@ export default function ToolMap({ tools, state, label, loading = false, activeId
         <svg className="map-svg" viewBox={`${-HALF} ${-HALF} ${HALF * 2} ${HALF * 2}`} role="img" aria-label={label}>
             <circle className="match-line" r={R_MATCH} />
             <g className="note" fontSize={noteSize} textAnchor="middle">
-                <text className="match-note" y={R_MATCH + noteSize + 6}>match line 0.50</text>
+                <text className="match-note" y={R_MATCH + noteSize + 6}>match line {THRESHOLD_TEXT}</text>
                 <text y={R_MATCH + 2 * noteSize + 14}>closer = more similar</text>
             </g>
 

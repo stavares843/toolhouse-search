@@ -5,9 +5,11 @@ from pathlib import Path
 import faiss
 import numpy as np
 
-DATA_PATH = Path(__file__).resolve().parents[2] / "data" / "tools.json"
+DATA_DIR = Path(__file__).resolve().parents[2] / "data"
+DATA_PATH = DATA_DIR / "tools.json"
 MODEL_NAME = "all-MiniLM-L6-v2"
-THRESHOLD = 0.5  # minimum cosine similarity for a semantic match
+# minimum cosine similarity for a semantic match, shared with the frontend
+THRESHOLD = json.loads((DATA_DIR / "config.json").read_text(encoding="utf-8"))["threshold"]
 MIN_WORD_LENGTH = 3
 STOPWORDS = {
     "the", "and", "for", "with", "that", "this", "from", "into", "are", "was",

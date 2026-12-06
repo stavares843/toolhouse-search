@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { searchApi } from "../search/api";
 import { TOOLS } from "../search/catalog";
 import { type DownloadProgress, loadDemoModel, onDemoProgress, searchDemo } from "../search/demo";
-import { THRESHOLD } from "../search/rank";
+import { THRESHOLD, THRESHOLD_TEXT } from "../search/rank";
 import type { Hit, SearchResponse } from "../search/types";
 import ToolMap, { type MapState } from "./ToolMap";
 
@@ -30,7 +30,7 @@ function mapLabel(last: Done | null): string {
     const scores = TOOLS.map((tool) => `${tool.name} ${last.scores[tool.id]?.toFixed(2)}`).join(", ");
     const matches = last.results.length
         ? `Matches: ${last.results.map((hit) => `${hit.name} (${formatScore(hit)})`).join(", ")}.`
-        : "None are inside the 0.50 match line.";
+        : `None are inside the ${THRESHOLD_TEXT} match line.`;
     return `Map of ${total} around "${last.query}". ${matches} Scores: ${scores}.`;
 }
 
@@ -109,7 +109,7 @@ export default function Search() {
                         </li>
                         <li>
                             Tools whose description is close to your words land near your query. Inside the dashed
-                            circle (score 0.50 or more) they count as a match.
+                            circle (score {THRESHOLD_TEXT} or more) they count as a match.
                         </li>
                     </ol>
                 </section>
@@ -212,7 +212,7 @@ export default function Search() {
                         })}
                     </ul>
                     {last && last.results.some((hit) => hit.score < THRESHOLD) && (
-                        <p className="note">No tool reached 0.50, so tools sharing a word with your query are shown.</p>
+                        <p className="note">No tool reached {THRESHOLD_TEXT}, so tools sharing a word with your query are shown.</p>
                     )}
                 </section>
 
@@ -236,7 +236,7 @@ export default function Search() {
                 <ul className="legend" aria-hidden="true">
                     <li><span className="swatch swatch-match" />match</li>
                     <li><span className="swatch swatch-far" />too far</li>
-                    <li><span className="swatch swatch-line" />0.50 match line</li>
+                    <li><span className="swatch swatch-line" />{THRESHOLD_TEXT} match line</li>
                 </ul>
             </section>
         </div>

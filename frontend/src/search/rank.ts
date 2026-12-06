@@ -1,7 +1,10 @@
+import config from "../../../data/config.json";
 import type { SearchResponse, Tool } from "./types";
 
 // Mirrors backend/app/search.py so the demo and the API return the same results.
-export const THRESHOLD = 0.5; // minimum cosine similarity for a semantic match
+/** Minimum cosine similarity for a semantic match (data/config.json, shared with the backend). */
+export const THRESHOLD: number = config.threshold;
+export const THRESHOLD_TEXT = THRESHOLD.toFixed(2);
 const MIN_WORD_LENGTH = 3;
 const STOPWORDS = new Set([
     "the", "and", "for", "with", "that", "this", "from", "into", "are", "was",
