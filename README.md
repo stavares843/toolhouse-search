@@ -28,7 +28,7 @@ Both use the same tool text, threshold and fallback rules.
 
 ## Run locally
 
-Requires Python 3.11+ and Node 20.19+.
+Requires Python 3.12+ (numpy 2.5 needs it) and Node 20.19+.
 
 ### Backend
 
