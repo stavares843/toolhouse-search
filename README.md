@@ -4,9 +4,7 @@ Semantic search over a small catalog of tools. Type what you need ("summarize an
 
 **Live demo:** https://stavares843.github.io/toolhouse-search/ (runs fully in your browser)
 
-https://github.com/user-attachments/assets/dcf2747e-16ef-49d0-b290-523a56a7c204
-
-(The recording shows the previous UI. The current one places your query on a map of the catalog, described below.)
+![Toolhouse Search: the query "summarize an article" in the center of the map, Text Summarizer inside the 0.50 match circle](docs/screenshot.png)
 
 ## How it works
 
