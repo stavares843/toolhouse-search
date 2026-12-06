@@ -1,65 +1,75 @@
+import json
+import re
+from pathlib import Path
+
 import faiss
 import numpy as np
-from sentence_transformers import SentenceTransformer
 
-# mocked dataset
-tools = [
-    {"id": 1, "name": "Data Analyzer", "description": "A powerful tool for data analysis."},
-    {"id": 2, "name": "ML Predictor", "description": "A tool for making machine learning predictions."},
-    {"id": 3, "name": "AI Assistant", "description": "A virtual assistant powered by AI."},
-    {"id": 4, "name": "Graph Visualizer", "description": "A tool for visualizing graphs and networks."},
-    {"id": 5, "name": "Text Summarizer", "description": "A tool that summarizes long texts using AI."},
-]
+DATA_PATH = Path(__file__).resolve().parents[2] / "data" / "tools.json"
+MODEL_NAME = "all-MiniLM-L6-v2"
+THRESHOLD = 0.5  # minimum cosine similarity for a semantic match
+MIN_WORD_LENGTH = 3
+STOPWORDS = {
+    "the", "and", "for", "with", "that", "this", "from", "into", "are", "was",
+    "you", "your", "our", "can", "use", "using", "tool", "tools", "who", "what",
+    "how", "which", "about", "need", "want", "find", "some", "any", "all",
+}
 
-# load the embedding model
-model = SentenceTransformer("all-MiniLM-L6-v2")
 
-# encode tool descriptions
-descriptions = [tool["description"] for tool in tools]
-embeddings = model.encode(descriptions)
+def load_tools(path=DATA_PATH):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
 
-# create FAISS index
-dimension = embeddings.shape[1]
-index = faiss.IndexFlatL2(dimension)
-index.add(np.array(embeddings))
 
-def search_tools(query_text, threshold=0.5):
-    """ Searches for relevant tools using FAISS and additional text matching for single words. """
-    query_words = query_text.lower().split()  # split search query into words
-    query_embedding = model.encode([query_text])
+def tool_text(tool):
+    """Text that gets embedded for a tool. Keep in sync with frontend/src/search/demo.ts."""
+    return f"{tool['name']}: {tool['description']}"
 
-    # get top 5 search results from FAISS
-    distances, indices = index.search(np.array(query_embedding), k=5)
 
-    results = []
-    seen = set()
+def tokenize(text):
+    return re.findall(r"[a-z0-9]+", text.lower())
 
-    # first, process FAISS matches
-    for dist, idx in zip(distances[0], indices[0]):
-        if idx < len(tools) and idx not in seen:
-            similarity_score = 1 / (1 + dist)  # convert L2 distance to similarity score
-            
-            if similarity_score >= threshold:
-                seen.add(idx)
-                results.append(tools[idx])
 
-    # if no results OR single-word search, check for word-based matches
-    for word in query_words:
-        word_embedding = model.encode([word])
-        word_distances, word_indices = index.search(np.array(word_embedding), k=3)
+def keywords(text):
+    return {w for w in tokenize(text) if len(w) >= MIN_WORD_LENGTH and w not in STOPWORDS}
 
-        for dist, idx in zip(word_distances[0], word_indices[0]):
-            if idx < len(tools) and idx not in seen:
-                similarity_score = 1 / (1 + dist)
-                
-                if similarity_score >= threshold:
-                    seen.add(idx)
-                    results.append(tools[idx])
 
-    # simple text matching if FAISS fails (for very short words)
-    if not results:
-        for tool in tools:
-            if any(word in tool["description"].lower() or word in tool["name"].lower() for word in query_words):
-                results.append(tool)
+def keyword_matches(query, tools):
+    """Whole-word fallback: tools sharing at least one meaningful word with the query."""
+    wanted = keywords(query)
+    if not wanted:
+        return []
+    return [t for t in tools if wanted & set(tokenize(f"{t['name']} {t['description']}"))]
 
-    return results  # returns results with both FAISS and fallback text matching
+
+class ToolIndex:
+    def __init__(self, model, tools):
+        self.model = model
+        self.tools = tools
+        embeddings = self._encode([tool_text(t) for t in tools])
+        self.index = faiss.IndexFlatIP(embeddings.shape[1])
+        self.index.add(embeddings)
+
+    def _encode(self, texts):
+        vectors = self.model.encode(texts, normalize_embeddings=True)
+        return np.asarray(vectors, dtype="float32")
+
+    def search(self, query, threshold=THRESHOLD):
+        query = query.strip()
+        if not query:
+            return []
+
+        # one encode per query; inner product of normalized vectors is cosine similarity
+        scores, indices = self.index.search(self._encode([query]), len(self.tools))
+        results = [
+            self.tools[idx]
+            for score, idx in zip(scores[0], indices[0])
+            if 0 <= idx < len(self.tools) and score >= threshold
+        ]
+        return results or keyword_matches(query, self.tools)
+
+
+def build_index():
+    from sentence_transformers import SentenceTransformer
+
+    return ToolIndex(SentenceTransformer(MODEL_NAME), load_tools())

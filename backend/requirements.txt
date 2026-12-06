@@ -1,5 +1,6 @@
-fastapi
-uvicorn
-sentence-transformers
-faiss-cpu
-numpy
+fastapi==0.165.2
+uvicorn==0.55.0
+sentence-transformers==6.3.0
+torch==2.15.0
+faiss-cpu==1.16.1
+numpy==2.5.5

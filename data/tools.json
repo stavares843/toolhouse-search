@@ -1,0 +1,7 @@
+[
+  { "id": 1, "name": "Data Analyzer", "description": "A powerful tool for data analysis." },
+  { "id": 2, "name": "ML Predictor", "description": "A tool for making machine learning predictions." },
+  { "id": 3, "name": "AI Assistant", "description": "A virtual assistant powered by AI." },
+  { "id": 4, "name": "Graph Visualizer", "description": "A tool for visualizing graphs and networks." },
+  { "id": 5, "name": "Text Summarizer", "description": "A tool that summarizes long texts using AI." }
+]
