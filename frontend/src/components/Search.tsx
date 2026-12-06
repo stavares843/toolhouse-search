@@ -1,9 +1,12 @@
 import React, { useState } from "react";
-import axios from "axios";
+import { searchApi } from "../search/api";
+import type { Tool } from "../search/types";
+
+const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
 
 const Search: React.FC = () => {
     const [query, setQuery] = useState("");
-    const [results, setResults] = useState([]);
+    const [results, setResults] = useState<Tool[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
 
@@ -14,23 +17,13 @@ const Search: React.FC = () => {
         setResults([]);
 
         try {
-            console.log("🔍 Sending search request:", { text: query });
-
-            const response = await axios.post(
-                "http://127.0.0.1:8000/search",
-                { text: query },
-                { headers: { "Content-Type": "application/json" } }
-            );
-
-            console.log("✅ Search response:", response.data);
-
-            if (response.data.results.length === 0) {
+            const found = await searchApi(API_URL, query);
+            if (found.length === 0) {
                 setError("⚠️ No results found.");
             }
-
-            setResults(response.data.results);
-        } catch (error: any) {
-            console.error("❌ Search failed:", error);
+            setResults(found);
+        } catch (err) {
+            console.error("Search failed:", err);
             setError("⚠️ An error occurred while searching. Please try again.");
         } finally {
             setLoading(false);
@@ -56,7 +49,7 @@ const Search: React.FC = () => {
                     placeholder="Search for tools..."
                     value={query}
                     onChange={handleInputChange}
-                    onKeyPress={(e) => e.key === "Enter" && handleSearch()}
+                    onKeyDown={(e) => e.key === "Enter" && handleSearch()}
                 />
                 <button style={styles.button} onClick={handleSearch} disabled={loading}>
                     {loading ? "Searching..." : "Search"}
@@ -64,8 +57,8 @@ const Search: React.FC = () => {
             </div>
             {error && <p style={styles.error}>{error}</p>}
             <ul style={styles.results}>
-                {results.map((tool: any, index) => (
-                    <li key={index} style={styles.resultItem}>
+                {results.map((tool) => (
+                    <li key={tool.id} style={styles.resultItem}>
                         <h3 style={styles.resultTitle}>{tool.name}</h3>
                         <p style={styles.resultDescription}>{tool.description}</p>
                     </li>
