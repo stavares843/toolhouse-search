@@ -1,8 +1,11 @@
 import React, { useState } from "react";
 import { searchApi } from "../search/api";
+import { searchDemo } from "../search/demo";
 import type { Tool } from "../search/types";
 
-const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
+// With no API URL (e.g. the GitHub Pages build) search runs in the browser.
+const API_URL = import.meta.env.VITE_API_URL;
+const runSearch = (text: string) => (API_URL ? searchApi(API_URL, text) : searchDemo(text));
 
 const Search: React.FC = () => {
     const [query, setQuery] = useState("");
@@ -17,7 +20,7 @@ const Search: React.FC = () => {
         setResults([]);
 
         try {
-            const found = await searchApi(API_URL, query);
+            const found = await runSearch(query);
             if (found.length === 0) {
                 setError("⚠️ No results found.");
             }
