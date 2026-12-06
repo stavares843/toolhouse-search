@@ -1,78 +1,100 @@
-## AI-Powered Search
+# Toolhouse Search
 
-## Overview
-Toolhouse Search helps users **find tools efficiently** using **AI-based search** with **FAISS and sentence-transformer embeddings**.
+Semantic search over a small catalog of tools. Type what you need ("summarize an article") and get the tools that fit, even when they share no words with your query.
 
-## Tech Stack
-- **Backend**: FastAPI, FAISS, Sentence Transformers  
-- **Frontend**: React (TypeScript), Axios  
-- **Database**: FAISS (Vector Search)
+**Live demo:** https://stavares843.github.io/toolhouse-search/ (runs fully in your browser)
 
-## Features
-- AI-powered semantic search using FAISS & Sentence Transformers
-- Handles partial word matches (e.g., "machine" finds "machine learning")
-- Fast & efficient search using vector embeddings
-- If are no results "No results found" message appears
-- Press "Enter" to search
-- AI-powered ranking ensures the most relevant tools appear first
-- Easily extendable architecture (add more tools, new search methods, etc.)
-- Modular backend design with FastAPI & FAISS
+https://github.com/user-attachments/assets/dcf2747e-16ef-49d0-b290-523a56a7c204
 
-## Installation & Setup
+## How it works
 
-### **Clone the Repository**
-```
-git clone https://github.com/yourusername/toolhouse-search.git
-```
+- Each tool in `data/tools.json` is embedded as `"name: description"` with `all-MiniLM-L6-v2`.
+- The query is embedded once and compared by cosine similarity (FAISS `IndexFlatIP` on normalized vectors). Tools scoring 0.5 or more are returned, best first.
+- If nothing clears the threshold, a whole-word keyword match is used as a fallback. Stopwords and words under 3 letters are ignored, so "to" or "the tool" return nothing instead of everything.
 
-```
-cd toolhouse-search
-```
+There are two ways to run search:
 
-## macOS
+| Mode | When | Where search runs |
+| --- | --- | --- |
+| API | `VITE_API_URL` is set at build time | FastAPI backend with FAISS + sentence-transformers |
+| Demo | `VITE_API_URL` is not set (the GitHub Pages build) | In the browser with transformers.js (quantized model, about 23 MB, downloaded on first search) |
 
-### **Backend Setup (FastAPI)**
+Both use the same tool text, threshold and fallback rules.
+
+## Tech stack
+
+- **Backend:** FastAPI, FAISS, sentence-transformers
+- **Frontend:** React + TypeScript, Vite, transformers.js for the demo
+
+## Run locally
+
+Requires Python 3.11+ and Node 20.19+.
+
+### Backend
 
 ```
 cd backend
-```
-```
 python -m venv venv
-```
-```
 source venv/bin/activate
-```
-```
 pip install -r requirements.txt
-```
-```
 uvicorn app.main:app --reload
 ```
 
-### **Frontend Setup (React)** - in another terminal tab
+The model downloads on first start (about 90 MB). On Linux without a GPU, add `--extra-index-url https://download.pytorch.org/whl/cpu` to the install to get the much smaller CPU build of torch.
+
+Settings (environment variables):
+
+- `ALLOWED_ORIGINS`: comma-separated origins allowed by CORS. Default `http://localhost:5173`.
+
+### Frontend
+
+In another terminal:
 
 ```
 cd frontend
-```
-```
 npm install
-```
-```
-npm start
+npm run dev
 ```
 
-## Example API Request
+Open http://localhost:5173. `npm run dev` talks to the API at `http://127.0.0.1:8000` (set in `frontend/.env.development`).
+
+To try the in-browser demo instead, run `npm run build && npm run preview`.
+
+## API
+
+`POST /search` with `{"text": "..."}` (1 to 200 characters):
+
 ```
 curl -X POST "http://127.0.0.1:8000/search" -H "Content-Type: application/json" -d '{"text": "machine learning"}'
 ```
 
-## Demo Video
+```
+{"results": [{"id": 2, "name": "ML Predictor", "description": "A tool for making machine learning predictions."}]}
+```
 
+## Tests
 
+```
+cd backend
+pip install -r requirements-dev.txt
+pytest
+```
 
+The tests use a small stub model, so they run in well under a second. `RUN_MODEL_TESTS=1 pytest` also runs a check against the real model.
 
-https://github.com/user-attachments/assets/dcf2747e-16ef-49d0-b290-523a56a7c204
+## Adding tools
 
+Edit `data/tools.json`. The backend and the demo both read it.
 
+## CI and deployment
 
+`.github/workflows/ci.yml` runs on every push and pull request:
 
+- backend tests, including the real-model test
+- a frontend build
+
+On pushes to `main` it then deploys the demo to GitHub Pages. To turn this on, set **Settings > Pages > Source** to **GitHub Actions**.
+
+## License
+
+[MIT](LICENSE)
