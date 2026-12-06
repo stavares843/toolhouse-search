@@ -376,6 +376,7 @@ export default function Search() {
                     <li><span className="swatch swatch-close" />closest</li>
                     <li><span className="swatch swatch-far" />other tools</li>
                     <li><span className="swatch swatch-line" />{THRESHOLD_TEXT} match line</li>
+                    <li>closer = more similar</li>
                 </ul>
             </section>
         </div>

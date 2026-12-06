@@ -454,8 +454,8 @@ button, input { font: inherit; }
 .tool.is-active .ring { opacity: 1; }
 .tool.is-active text { fill: var(--accent); }
 
-.note text { fill: var(--muted); }
-.note .match-note { fill: var(--accent); font-weight: 600; }
+.match-note rect { fill: var(--bg); stroke: var(--accent); stroke-width: 1; }
+.map-svg .match-note text { fill: var(--accent); font-weight: 600; stroke: none; }
 .hint text { fill: var(--text); font-weight: 500; }
 
 .tool .ray {

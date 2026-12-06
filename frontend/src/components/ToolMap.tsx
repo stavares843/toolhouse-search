@@ -90,6 +90,15 @@ function wedge(index: number, r: number): string {
     return `M0 0 L${a.x} ${a.y} A${r} ${r} 0 0 1 ${b.x} ${b.y} Z`;
 }
 
+let canvas: CanvasRenderingContext2D | null = null;
+/** Width of a line of text in pixels, measured with the page font (a rough estimate if canvas is unavailable). */
+function textWidth(text: string, size: number, weight = 400): number {
+    canvas ??= document.createElement("canvas").getContext("2d");
+    if (!canvas) return text.length * size * CHAR_RATIO;
+    canvas.font = `${weight} ${size}px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+    return canvas.measureText(text).width;
+}
+
 /** Size of an element, kept up to date as it resizes. */
 function useSize<T extends Element>() {
     const ref = useRef<T>(null);
@@ -129,7 +138,10 @@ export default function ToolMap({ tools, state, label, loading = false, activeId
     const [place] = useState(() => layout(tools));
     const g = geometry(width, height);
     const { half, fontSize, categorySize } = g;
-    const noteSize = fontSize - 1;
+    const noteSize = fontSize - 2;
+    // the match line is named in a pill where it crosses the gap between two sectors (angle 0, on the right)
+    const noteText = `match line ${THRESHOLD_TEXT}`;
+    const note = { x: g.rMatch, w: textWidth(noteText, noteSize, 600) + 14, h: noteSize + 8 };
     const small = half < 240;
     const labeled = new Set(state ? [...state.matchIds, ...topIds(state.scores, small ? LABELED_SMALL : LABELED)] : []);
     const halfW = Math.max(width / 2, half);
@@ -184,9 +196,9 @@ export default function ToolMap({ tools, state, label, loading = false, activeId
             </g>
 
             <circle className="match-line" r={g.rMatch} />
-            <g className="note" fontSize={noteSize} textAnchor="middle">
-                <text className="match-note" y={g.rMatch + noteSize + 6}>match line {THRESHOLD_TEXT}</text>
-                <text y={g.rMatch + 2 * noteSize + 14}>closer = more similar</text>
+            <g className="match-note" transform={`translate(${note.x} 0)`}>
+                <rect x={-note.w / 2} y={-note.h / 2} width={note.w} height={note.h} rx={note.h / 2} />
+                <text fontSize={noteSize} textAnchor="middle" dominantBaseline="central">{noteText}</text>
             </g>
 
             {!state && !loading && (
