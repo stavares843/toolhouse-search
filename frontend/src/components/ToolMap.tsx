@@ -101,12 +101,14 @@ type LabelSpot = { side: 1 | -1; dy: number };
 /**
  * Places labels one by one, in priority order. Each label goes on the outer side of its dot when it can,
  * otherwise it is nudged up or down (or flipped to the other side) until it clears the labels already
- * placed, the fixed obstacles and the labeled dots. Covering an unlabeled dot is allowed but costs extra.
+ * placed, the fixed obstacles and the labeled dots. Covering an unlabeled dot or crossing a match line
+ * (sampled as points along each ray) is allowed but costs extra.
  */
 function placeLabels(
     items: LabelItem[],
     obstacles: Box[],
     dots: { id: number; x: number; y: number; hard: boolean }[],
+    rays: { x: number; y: number }[],
     bounds: Box,
     height: number,
     gap: number,
@@ -126,7 +128,7 @@ function placeLabels(
                     const box = { x0, y0: cy - height / 2, x1: x0 + item.width, y1: cy + height / 2 };
                     if (box.x0 < bounds.x0 || box.x1 > bounds.x1 || box.y0 < bounds.y0 || box.y1 > bounds.y1) continue;
                     if (placed.some((other) => overlaps(box, other, 2))) continue;
-                    if (obstacles.some((other) => overlaps(box, other))) continue;
+                    if (obstacles.some((other) => overlaps(box, other, 4))) continue;
                     let covered = 0;
                     let blocked = false;
                     for (const dot of dots) {
@@ -135,7 +137,8 @@ function placeLabels(
                         covered++;
                     }
                     if (blocked) continue;
-                    const cost = Math.abs(dy) + (side === preferred ? 0 : 24) + covered * 30;
+                    const crossed = rays.filter((p) => p.x > box.x0 && p.x < box.x1 && p.y > box.y0 && p.y < box.y1).length;
+                    const cost = Math.abs(dy) + (side === preferred ? 0 : 24) + covered * 30 + crossed * 6;
                     if (!best || cost < best.cost) best = { spot: { side, dy }, box, cost };
                 }
             }
@@ -199,10 +202,11 @@ export default function ToolMap({ tools, state, label, loading = false, activeId
     const g = geometry(width, height);
     const { half, fontSize, categorySize } = g;
     const noteSize = fontSize - 2;
-    // the match line is named in a pill where it crosses the gap between two sectors (angle 0, on the right)
-    const noteText = `match line ${THRESHOLD_TEXT}`;
-    const note = { x: g.rMatch, w: textWidth(noteText, noteSize, 600) + 14, h: noteSize + 8 };
     const small = half < 240;
+    // on phones the pill shows only the number; the legend names the line
+    const noteText = half < 200 ? THRESHOLD_TEXT : `match line ${THRESHOLD_TEXT}`;
+    const noteW = textWidth(noteText, noteSize, 600) + 14;
+    const noteH = noteSize + 8;
     const labeled = new Set(state ? [...state.matchIds, ...topIds(state.scores, small ? LABELED_SMALL : LABELED)] : []);
     const halfW = Math.max(width / 2, half);
     const halfH = Math.max(height / 2, half);
@@ -215,6 +219,18 @@ export default function ToolMap({ tools, state, label, loading = false, activeId
             return [tool.id, polar(r, angle)] as const;
         }),
     );
+    // the match line is named in a pill on the horizontal gap between two sectors (right or left side),
+    // on the dashed circle or just outside it: wherever it covers the fewest dots
+    const noteSpots = [0, 1].flatMap((shift) =>
+        [1, -1].map((side) => side * (g.rMatch + shift * (noteW / 2 + 4))),
+    );
+    const noteHits = (x: number) =>
+        [...at.values()].filter((p) => overlaps(around(x, 0, noteW / 2, noteH / 2), around(p.x, p.y, g.dot + 2))).length;
+    const note = {
+        x: noteSpots.reduce((best, x) => (noteHits(x) < noteHits(best) ? x : best)),
+        w: noteW,
+        h: noteH,
+    };
     const labelGap = g.dot + 8;
     const labelHeight = Math.round(fontSize * 1.3);
     const scoreOf = (id: number) => state?.scores[id] ?? -Infinity;
@@ -248,6 +264,11 @@ export default function ToolMap({ tools, state, label, loading = false, activeId
         items,
         obstacles,
         tools.map((tool) => ({ id: tool.id, ...at.get(tool.id)!, hard: labeled.has(tool.id) })),
+        [...(state?.matchIds ?? [])].flatMap((id) => {
+            const end = at.get(id)!;
+            const steps = Math.floor(Math.hypot(end.x, end.y) / 6);
+            return Array.from({ length: steps }, (_, k) => ({ x: (end.x * k) / steps, y: (end.y * k) / steps }));
+        }),
         { x0: -halfW + EDGE, y0: -halfH + EDGE, x1: halfW - EDGE, y1: halfH - EDGE },
         labelHeight,
         labelGap,
