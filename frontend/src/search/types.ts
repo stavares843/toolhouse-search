@@ -2,6 +2,7 @@ export type Tool = {
     id: number;
     name: string;
     description: string;
+    category: string;
 };
 
 /** A matching tool with its cosine similarity to the query. */

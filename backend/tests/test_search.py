@@ -3,21 +3,28 @@ import os
 import numpy as np
 import pytest
 
-from app.search import ToolIndex, keyword_matches, load_tools
+from app.search import THRESHOLD, ToolIndex, keyword_matches, load_tools
 
 
 def names(results):
     return [t["name"] for t in results]
 
 
+def test_catalog_shape():
+    tools = load_tools()
+    assert len(tools) == len({t["id"] for t in tools})
+    assert all({"id", "name", "description", "category"} <= set(t) for t in tools)
+    assert len({t["category"] for t in tools}) == 6
+
+
 def test_semantic_match(index):
-    assert names(index.search("machine learning")) == ["ML Predictor"]
+    assert names(index.search("unit tests for functions")) == ["Test Generator"]
 
 
 def test_query_is_encoded_once(index, fake_model):
     fake_model.calls.clear()
-    index.search("graphs and networks for data")
-    assert fake_model.calls == [["graphs and networks for data"]]
+    index.search("charts from spreadsheets")
+    assert fake_model.calls == [["charts from spreadsheets"]]
 
 
 def test_short_and_stop_words_do_not_match_everything(index):
@@ -40,39 +47,41 @@ def test_blank_query(index):
 def test_missing_faiss_results_are_ignored(index):
     # FAISS pads with -1 when it has fewer than k hits; that must never map to tools[-1]
     index.index.search = lambda q, k: (np.array([[0.9, 0.9]]), np.array([[-1, 1]]))
-    assert names(index.search("anything")) == ["ML Predictor"]
+    assert names(index.search("anything")) == ["Language Translator"]
 
 
 def test_api_search(client):
-    res = client.post("/search", json={"text": "visualizing networks"})
+    res = client.post("/search", json={"text": "charts from spreadsheets and tables"})
     assert res.status_code == 200
-    assert names(res.json()["results"]) == ["Graph Visualizer"]
+    assert names(res.json()["results"]) == ["Chart Builder"]
 
 
 def test_results_carry_their_score(index):
-    [hit] = index.search("machine learning")
-    assert hit["name"] == "ML Predictor"
-    assert hit["score"] == pytest.approx(2 / np.sqrt(6), abs=1e-5)  # 2 shared words, 2 vs 3 words
+    [hit] = index.search("unit tests for functions")
+    assert hit["name"] == "Test Generator"
+    # 3 shared keywords; the query has 3 and the tool text has 8
+    assert hit["score"] == pytest.approx(3 / np.sqrt(3 * 8), abs=1e-5)
 
 
 def test_api_returns_scores_for_every_tool(client):
-    body = client.post("/search", json={"text": "visualizing networks"}).json()
+    body = client.post("/search", json={"text": "charts from spreadsheets and tables"}).json()
     tools = load_tools()
     # every tool id gets a cosine score, so clients can show near misses too
     assert sorted(int(k) for k in body["scores"]) == sorted(t["id"] for t in tools)
     assert all(-1.0 <= s <= 1.0 + 1e-6 for s in body["scores"].values())
     [hit] = body["results"]
-    assert hit["name"] == "Graph Visualizer"
-    assert set(hit) == {"id", "name", "description", "score"}  # old fields are kept
-    assert hit["score"] == pytest.approx(body["scores"]["4"])
-    assert hit["score"] >= 0.5
-    assert all(s < 0.5 for k, s in body["scores"].items() if k != "4")
+    assert hit["name"] == "Chart Builder"
+    assert set(hit) == {"id", "name", "description", "category", "score"}
+    key = str(hit["id"])
+    assert hit["score"] == pytest.approx(body["scores"][key])
+    assert hit["score"] >= THRESHOLD
+    assert all(s < THRESHOLD for k, s in body["scores"].items() if k != key)
 
 
 def test_fallback_results_keep_their_low_score(index):
     [hit] = index.search("summarizer")  # no semantic hit, found by the whole-word fallback
     assert hit["name"] == "Text Summarizer"
-    assert hit["score"] < 0.5
+    assert hit["score"] < THRESHOLD
 
 
 def test_api_rejects_long_query(client):
@@ -98,6 +107,7 @@ def test_real_model():
     from sentence_transformers import SentenceTransformer
 
     index = ToolIndex(SentenceTransformer("all-MiniLM-L6-v2"), load_tools())
-    assert names(index.search("machine learning"))[0] == "ML Predictor"
     assert names(index.search("summarize an article"))[0] == "Text Summarizer"
+    assert names(index.search("write unit tests"))[0] == "Test Generator"
+    assert names(index.search("remove the background from a photo"))[0] == "Background Remover"
     assert index.search("to") == []
