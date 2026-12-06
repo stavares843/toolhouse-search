@@ -6,11 +6,15 @@ Semantic search over a small catalog of tools. Type what you need ("summarize an
 
 https://github.com/user-attachments/assets/dcf2747e-16ef-49d0-b290-523a56a7c204
 
+(The recording shows the previous UI. The current one places your query on a map of the catalog, described below.)
+
 ## How it works
 
 - Each tool in `data/tools.json` is embedded as `"name: description"` with `all-MiniLM-L6-v2`.
 - The query is embedded once and compared by cosine similarity (FAISS `IndexFlatIP` on normalized vectors). Tools scoring 0.5 or more are returned, best first.
 - If nothing clears the threshold, a whole-word keyword match is used as a fallback. Stopwords and words under 3 letters are ignored, so "to" or "the tool" return nothing instead of everything.
+
+The UI shows the result on a map: your query is the dot in the center, and each tool sits at a fixed angle at a distance proportional to `1 - score`, so closer tools are more similar. The dashed circle is the 0.50 threshold. Tools found only by the keyword fallback are drawn just inside it and listed as "word match".
 
 There are two ways to run search:
 
@@ -69,8 +73,13 @@ curl -X POST "http://127.0.0.1:8000/search" -H "Content-Type: application/json" 
 ```
 
 ```
-{"results": [{"id": 2, "name": "ML Predictor", "description": "A tool for making machine learning predictions."}]}
+{
+  "results": [{"id": 2, "name": "ML Predictor", "description": "A tool for making machine learning predictions.", "score": 0.71}],
+  "scores": {"1": 0.31, "2": 0.71, "3": 0.29, "4": 0.18, "5": 0.12}
+}
 ```
+
+`results` are the matches, best first, each with its cosine `score`. `scores` maps every tool id to its cosine similarity, matches or not. (The numbers above are illustrative.)
 
 ## Tests
 
