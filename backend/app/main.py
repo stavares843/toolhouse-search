@@ -44,4 +44,6 @@ class Query(BaseModel):
 
 @app.post("/search")
 def search(query: Query, index: ToolIndex = Depends(get_index)):
-    return {"results": index.search(query.text)}
+    results, scores = index.search_with_scores(query.text)
+    # `scores` has every tool's cosine similarity (keyed by tool id) so clients can show near misses
+    return {"results": results, "scores": scores}

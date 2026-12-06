@@ -55,18 +55,29 @@ class ToolIndex:
         return np.asarray(vectors, dtype="float32")
 
     def search(self, query, threshold=THRESHOLD):
+        """Matching tools, best first, each with its cosine `score`."""
+        return self.search_with_scores(query, threshold)[0]
+
+    def search_with_scores(self, query, threshold=THRESHOLD):
+        """Returns (matches, scores): scores maps every tool id to its cosine similarity."""
         query = query.strip()
         if not query:
-            return []
+            return [], {}
 
         # one encode per query; inner product of normalized vectors is cosine similarity
-        scores, indices = self.index.search(self._encode([query]), len(self.tools))
-        results = [
-            self.tools[idx]
-            for score, idx in zip(scores[0], indices[0])
-            if 0 <= idx < len(self.tools) and score >= threshold
-        ]
-        return results or keyword_matches(query, self.tools)
+        sims, indices = self.index.search(self._encode([query]), len(self.tools))
+        scores = {
+            self.tools[idx]["id"]: float(sim)
+            for sim, idx in zip(sims[0], indices[0])
+            if 0 <= idx < len(self.tools)
+        }
+        ranked = sorted(
+            (t for t in self.tools if t["id"] in scores), key=lambda t: scores[t["id"]], reverse=True
+        )
+        results = [t for t in ranked if scores[t["id"]] >= threshold]
+        if not results:
+            results = keyword_matches(query, self.tools)
+        return [{**t, "score": scores.get(t["id"], 0.0)} for t in results], scores
 
 
 def build_index():

@@ -49,6 +49,32 @@ def test_api_search(client):
     assert names(res.json()["results"]) == ["Graph Visualizer"]
 
 
+def test_results_carry_their_score(index):
+    [hit] = index.search("machine learning")
+    assert hit["name"] == "ML Predictor"
+    assert hit["score"] == pytest.approx(2 / np.sqrt(6), abs=1e-5)  # 2 shared words, 2 vs 3 words
+
+
+def test_api_returns_scores_for_every_tool(client):
+    body = client.post("/search", json={"text": "visualizing networks"}).json()
+    tools = load_tools()
+    # every tool id gets a cosine score, so clients can show near misses too
+    assert sorted(int(k) for k in body["scores"]) == sorted(t["id"] for t in tools)
+    assert all(-1.0 <= s <= 1.0 + 1e-6 for s in body["scores"].values())
+    [hit] = body["results"]
+    assert hit["name"] == "Graph Visualizer"
+    assert set(hit) == {"id", "name", "description", "score"}  # old fields are kept
+    assert hit["score"] == pytest.approx(body["scores"]["4"])
+    assert hit["score"] >= 0.5
+    assert all(s < 0.5 for k, s in body["scores"].items() if k != "4")
+
+
+def test_fallback_results_keep_their_low_score(index):
+    [hit] = index.search("summarizer")  # no semantic hit, found by the whole-word fallback
+    assert hit["name"] == "Text Summarizer"
+    assert hit["score"] < 0.5
+
+
 def test_api_rejects_long_query(client):
     assert client.post("/search", json={"text": "x" * 201}).status_code == 422
 
